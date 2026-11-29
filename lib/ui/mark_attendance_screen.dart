@@ -1,0 +1,303 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../face/face_matcher.dart';
+import '../models.dart';
+import '../photo.dart';
+import '../repository.dart';
+import 'common.dart';
+
+/// A successful face match, valid only for the [action] it was taken for.
+class _Match {
+  const _Match({required this.action, required this.score, required this.at});
+  final AttendanceAction action;
+  final double score;
+
+  /// Device time when the photo matched (display only).
+  final DateTime at;
+}
+
+class MarkAttendanceScreen extends StatefulWidget {
+  const MarkAttendanceScreen({
+    super.key,
+    required this.user,
+    required this.site,
+    required this.employee,
+  });
+
+  final AppUser user;
+  final Site site;
+  final Employee employee;
+
+  @override
+  State<MarkAttendanceScreen> createState() => _MarkAttendanceScreenState();
+}
+
+class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
+  late final Future<Uint8List?> _registered;
+  StreamSubscription<AttendanceDay?>? _sub;
+  AttendanceDay? _day;
+  bool _loaded = false;
+  _Match? _match;
+  String? _error;
+  bool _analysing = false;
+
+  AttendanceAction get _action => nextAction(_day);
+
+  @override
+  void initState() {
+    super.initState();
+    final repo = Repository.instance;
+    _registered = repo
+        .getEmployeePhoto(widget.employee.id)
+        .catchError((Object _) => null);
+    _sub = repo
+        .watchAttendance(widget.employee.id, dateKey(DateTime.now()))
+        .listen(
+          (day) {
+            if (!mounted) return;
+            setState(() {
+              _day = day;
+              _loaded = true;
+              if (_match != null && _match!.action != _action) {
+                _match = null;
+              }
+            });
+          },
+          onError: (Object e) {
+            if (mounted) showSnack(context, 'Could not load attendance: $e');
+          },
+        );
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _takePhoto() async {
+    final action = _action;
+    if (action == AttendanceAction.complete || _analysing) return;
+    _Match? match;
+    String? error;
+    try {
+      final raw = await Camera.instance.takePhoto();
+      if (raw == null || !mounted) return;
+      setState(() {
+        _analysing = true;
+        _error = null;
+        _match = null;
+      });
+      final prepared = await preparePhoto(raw);
+      final result = await FaceMatcher.instance.analyze(prepared);
+      switch (result) {
+        case NoFace():
+          error = 'No face found';
+        case MultipleFaces():
+          error = 'More than one face';
+        case FaceFound(embedding: final probe):
+          final outcome = compareFaces(
+            employee: widget.employee,
+            probe: probe,
+            modelId: FaceMatcher.instance.modelId,
+          );
+          switch (outcome) {
+            case Matched(score: final score):
+              match = _Match(action: action, score: score, at: DateTime.now());
+            case NotMatched(score: final score):
+              error = 'User photo does not match';
+              _recordMismatch(action, score, prepared);
+            case IncompatibleModel():
+              error = "This worker's photo needs to be registered again";
+          }
+      }
+    } catch (_) {
+      error = 'Could not read photo, please retake';
+    }
+    if (!mounted) return;
+    setState(() {
+      _analysing = false;
+      // The streamed action may have changed while analysing.
+      _match = (match != null && match.action == _action) ? match : null;
+      _error = error;
+    });
+  }
+
+  void _recordMismatch(AttendanceAction action, double score, Uint8List photo) {
+    Repository.instance
+        .recordMismatch(
+          action: action,
+          by: widget.user,
+          site: widget.site,
+          employee: widget.employee,
+          at: DateTime.now(),
+          score: score,
+          threshold: matchThreshold,
+          photo: photo,
+        )
+        .catchError((Object e) {
+          if (mounted) showSnack(context, 'Could not save: $e');
+        });
+  }
+
+  void _commit() {
+    final match = _match;
+    if (match == null || match.action != _action) return;
+    // Consume the match before writing so a second tap finds nothing.
+    setState(() => _match = null);
+    final repo = Repository.instance;
+    final Future<void> write;
+    final now = DateTime.now();
+    if (match.action == AttendanceAction.markIn) {
+      write = repo.markIn(
+        by: widget.user,
+        site: widget.site,
+        employee: widget.employee,
+        at: now,
+        score: match.score,
+      );
+    } else {
+      write = repo.markOut(
+        by: widget.user,
+        site: widget.site,
+        employee: widget.employee,
+        at: now,
+        score: match.score,
+      );
+    }
+    write.catchError((Object e) {
+      if (mounted) showSnack(context, 'Could not save: $e');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final action = _action;
+    final match = _match;
+    final now = DateTime.now();
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.employee.name)),
+      body: !_loaded
+          ? const Center(child: CircularProgressIndicator())
+          : MaxWidth(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: FutureBuilder<Uint8List?>(
+                        future: _registered,
+                        builder: (context, snap) {
+                          final bytes = snap.data;
+                          if (bytes == null) {
+                            return Container(
+                              height: 200,
+                              width: 200,
+                              color: scheme.surfaceContainerHighest,
+                              child: Icon(
+                                Icons.person,
+                                size: 64,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            );
+                          }
+                          return Image.memory(
+                            bytes,
+                            height: 200,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox(
+                              height: 200,
+                              width: 200,
+                              child: Icon(Icons.person, size: 64),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Today · ${formatDate(now)}',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'In: ${formatTime(_day?.inAt)}    '
+                    'Out: ${formatTime(_day?.outAt)}',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  if (action == AttendanceAction.complete)
+                    const Text(
+                      'Attendance complete for today',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    )
+                  else ...[
+                    if (_analysing)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: scheme.error),
+                        ),
+                      ),
+                    if (match != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          children: [
+                            const Text(
+                              'Photo matched',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              '${formatDate(match.at)}  '
+                              '${formatTime(match.at)}',
+                            ),
+                          ],
+                        ),
+                      ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      onPressed: match != null ? _commit : null,
+                      child: Text(
+                        action == AttendanceAction.markIn
+                            ? 'Mark in'
+                            : 'Mark out',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      onPressed: _analysing ? null : _takePhoto,
+                      icon: const Icon(Icons.photo_camera_outlined),
+                      label: Text(
+                        (match == null && _error == null)
+                            ? 'Take photo'
+                            : 'Retake photo',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+    );
+  }
+}

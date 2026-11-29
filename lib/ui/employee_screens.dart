@@ -7,6 +7,7 @@ import '../models.dart';
 import '../photo.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'mark_attendance_screen.dart';
 
 class EmployeesScreen extends StatelessWidget {
   const EmployeesScreen({super.key, required this.user, required this.site});
@@ -91,9 +92,15 @@ class EmployeesScreen extends StatelessWidget {
                         ),
                         subtitle: Text(todayStatus(days[e.id])),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () {
-                          // Task 5: push MarkAttendanceScreen
-                        },
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MarkAttendanceScreen(
+                              user: user,
+                              site: site,
+                              employee: e,
+                            ),
+                          ),
+                        ),
                       ),
                     );
                   },
