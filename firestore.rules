@@ -10,6 +10,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Only supervisors write attendance data; managers (role 'manager') are
+    // read-only. The role lives on the caller's ATTENDANCE_users doc.
+    function isSupervisor() {
+      return signedIn()
+        && get(/databases/$(database)/documents/ATTENDANCE_users/$(request.auth.uid)).data.role == 'supervisor';
+    }
+
     function isNonEmptyString(v) {
       return v is string && v.size() > 0;
     }
@@ -32,7 +39,7 @@ service cloud.firestore {
     // ATTENDANCE_sites/{siteId}
     match /ATTENDANCE_sites/{siteId} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if isSupervisor()
         && request.resource.data.createdByUid == request.auth.uid
         && isNonEmptyString(request.resource.data.name)
         && request.resource.data.createdAt == request.time;
@@ -42,7 +49,7 @@ service cloud.firestore {
     // ATTENDANCE_employees/{employeeId}: registered with the worker's consent.
     match /ATTENDANCE_employees/{employeeId} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if isSupervisor()
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.consentGiven == true
         && isNonEmptyString(request.resource.data.name)
@@ -55,7 +62,7 @@ service cloud.firestore {
     // ATTENDANCE_employeePhotos/{employeeId}: the reference photo (JPEG bytes).
     match /ATTENDANCE_employeePhotos/{employeeId} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if isSupervisor()
         && request.resource.data.photo is bytes
         && request.resource.data.photo.size() < 300000;
       allow update, delete: if false;
@@ -67,7 +74,7 @@ service cloud.firestore {
 
       // Mark in: the id must be employeeId_date (one record per worker per
       // day) and there must be no out* fields yet.
-      allow create: if signedIn()
+      allow create: if isSupervisor()
         && attendanceId == request.resource.data.employeeId + '_' + request.resource.data.date
         && !request.resource.data.keys().hasAny(
             ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
@@ -76,7 +83,7 @@ service cloud.firestore {
 
       // Mark out: all five out* fields must be written, nothing else may
       // change, and only once.
-      allow update: if signedIn()
+      allow update: if isSupervisor()
         && !('outAt' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
             ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
@@ -92,7 +99,7 @@ service cloud.firestore {
     // ATTENDANCE_photoMismatches/{autoId}: audit trail of failed face matches.
     match /ATTENDANCE_photoMismatches/{mismatchId} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if isSupervisor()
         && request.resource.data.supervisorUid == request.auth.uid
         && request.resource.data.action in ['in', 'out']
         && request.resource.data.photo is bytes
