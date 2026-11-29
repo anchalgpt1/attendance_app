@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'employee_screens.dart';
 
 class SitesScreen extends StatelessWidget {
   const SitesScreen({super.key, required this.user});
@@ -83,9 +84,11 @@ class SitesScreen extends StatelessWidget {
                           : '${s.quotationNumber} · ${s.city}',
                     ),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      // Task 4: push EmployeesScreen
-                    },
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => EmployeesScreen(user: user, site: s),
+                      ),
+                    ),
                   ),
                 );
               },
