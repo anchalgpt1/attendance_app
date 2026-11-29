@@ -59,7 +59,11 @@ checking the `role` on the person's `ATTENDANCE_users` document.
 2. Firebase console -> Firestore Database -> `ATTENDANCE_users` -> open their
    document (find it by name).
 3. Change `role` from `supervisor` to `manager` and save.
-4. They close and reopen the app; it now shows the manager screens.
+4. The app switches to the manager screens automatically; reopening it is
+   not needed.
+
+The `role` value must be exactly `supervisor` or `manager` (lowercase). Any
+other value shows the supervisor screens but every save is blocked.
 
 A manager who reinstalls the app or changes phone gets a new sign-in and a new
 profile as a supervisor, so they must be made a manager again (steps 2-3 on
@@ -68,15 +72,17 @@ their new document). The old document can be left alone.
 **What a manager sees**
 
 - All sites, and each site's workers.
-- Any site's attendance for a chosen day.
+- Every site's workers with today's status (Present · In … · Out …, or
+  Absent).
 - Reports downloaded as an Excel file (`.xlsx`) for a site, or for one worker,
   over a date range. Open it in Excel or Google Sheets.
 
 **Excel columns:** `Employee name`, `Date`, `Attendance` (Present or Absent),
 `In time`, `Out time`. There is one row per worker per day in the chosen
-range; absent workers are listed with blank times.
+range, starting from the later of the chosen From date and the day the
+worker was registered; absent workers are listed with blank times.
 
-**Date rules**
+**Date rules for downloads** (these apply to the Excel download only)
 
 - Only the last 6 months can be viewed.
 - Today can never be chosen (the day is not finished yet).
