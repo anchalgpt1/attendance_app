@@ -90,6 +90,15 @@ class Repository {
         return list;
       });
 
+  Future<List<Employee>> fetchEmployeesForReport(String siteId) async {
+    final q = await _employees
+        .where('siteId', isEqualTo: siteId)
+        .get(const GetOptions(source: Source.server));
+    final list = q.docs.map(Employee.fromDoc).toList();
+    list.sort((a, b) => _byName(a.name, b.name));
+    return list;
+  }
+
   /// Writes the employee and their reference photo in one batch. Returns the
   /// new employee id immediately; [saved] is the un-awaited batch commit.
   ({String id, Future<void> saved}) createEmployee({
@@ -143,6 +152,34 @@ class Repository {
             final days = q.docs.map(AttendanceDay.fromDoc);
             return {for (final d in days) d.employeeId: d};
           });
+
+  /// Range fetches for reports. Always from the server so a report never
+  /// silently omits days that are not in the local cache.
+  Future<List<AttendanceDay>> fetchSiteAttendance(
+    String siteId,
+    String fromKey,
+    String toKey,
+  ) => _fetchRange('siteId', siteId, fromKey, toKey);
+
+  Future<List<AttendanceDay>> fetchEmployeeAttendance(
+    String employeeId,
+    String fromKey,
+    String toKey,
+  ) => _fetchRange('employeeId', employeeId, fromKey, toKey);
+
+  Future<List<AttendanceDay>> _fetchRange(
+    String field,
+    String value,
+    String fromKey,
+    String toKey,
+  ) async {
+    final q = await _attendance
+        .where(field, isEqualTo: value)
+        .where('date', isGreaterThanOrEqualTo: fromKey)
+        .where('date', isLessThanOrEqualTo: toKey)
+        .get(const GetOptions(source: Source.server));
+    return q.docs.map(AttendanceDay.fromDoc).toList();
+  }
 
   Future<void> markIn({
     required AppUser by,
