@@ -74,11 +74,15 @@ service cloud.firestore {
         && request.resource.data.inByUid == request.auth.uid
         && request.resource.data.inServerAt == request.time;
 
-      // Mark out: only the out* fields may change, and only once.
+      // Mark out: all five out* fields must be written, nothing else may
+      // change, and only once.
       allow update: if signedIn()
         && !('outAt' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
             ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
+        && request.resource.data.keys().hasAll(
+            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
+        && request.resource.data.outAt is timestamp
         && request.resource.data.outByUid == request.auth.uid
         && request.resource.data.outServerAt == request.time;
 

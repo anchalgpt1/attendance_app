@@ -254,6 +254,27 @@ void main() {
     expect(find.text('Could not read photo, please retake'), findsOneWidget);
     expect(submitEnabled(t), isFalse);
   });
+
+  testWidgets('double tap Take photo opens camera once', (t) async {
+    await pumpAdd(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+      ],
+    );
+    final onPressed = t
+        .widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Take photo'),
+        )
+        .onPressed!;
+    onPressed();
+    onPressed();
+    await t.pump();
+    await settle(t);
+    expect((Camera.instance as FakeCamera).calls, 1);
+    expect(find.text('Retake photo'), findsOneWidget);
+  });
 }
 
 class ThrowingCamera implements Camera {

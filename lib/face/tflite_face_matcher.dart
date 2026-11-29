@@ -22,7 +22,10 @@ class TfliteFaceMatcher implements FaceMatcher {
   Future<_Model>? _model;
 
   @override
-  String get modelId => 'mobilefacenet-v1';
+  /// Bump the suffix whenever the crop or model changes: embeddings made
+  /// differently are then reported as IncompatibleModel and the worker has
+  /// to be registered again.
+  String get modelId => 'mobilefacenet-v1-sq20';
 
   @override
   Future<FaceResult> analyze(Uint8List preparedJpeg) async {
@@ -44,7 +47,9 @@ class TfliteFaceMatcher implements FaceMatcher {
     final output = Float32List(model.batch * model.embeddingLength);
     model.interpreter.run(input.buffer.asUint8List(), output.buffer);
     // Every batch slot holds the same face; use the first row.
-    return FaceFound(_l2Normalise(output.sublist(0, model.embeddingLength)));
+    return FaceFound(
+      l2NormaliseEmbedding(output.sublist(0, model.embeddingLength)),
+    );
   }
 
   Future<List<Face>> _detect(Uint8List jpeg) async {
@@ -57,7 +62,11 @@ class TfliteFaceMatcher implements FaceMatcher {
       await file.writeAsBytes(jpeg, flush: true);
       return await detector.processImage(InputImage.fromFilePath(file.path));
     } finally {
-      await dir.delete(recursive: true);
+      try {
+        await dir.delete(recursive: true);
+      } catch (_) {
+        // Best effort: a leftover temp file must not hide the real result.
+      }
     }
   }
 
@@ -128,31 +137,45 @@ class _CropRequest {
   final int width;
 }
 
-/// Crops the face box (expanded 20% each side, clamped to the image), resizes
-/// to the model input and normalises to (v - 127.5) / 128, NHWC RGB. The face
-/// is repeated for every batch slot the model expects.
+/// The square crop around a face box: centred on the box, side =
+/// max(width, height) x 1.4 (a 20% margin each side). Not clamped to the
+/// image; the caller pads anything outside the photo with black.
+({int left, int top, int side}) faceCropSquare(Rect box) {
+  final side = math.max(1, (math.max(box.width, box.height) * 1.4).round());
+  final cx = box.left + box.width / 2;
+  final cy = box.top + box.height / 2;
+  return (
+    left: (cx - side / 2).round(),
+    top: (cy - side / 2).round(),
+    side: side,
+  );
+}
+
+/// Crops a square around the face box (see [faceCropSquare]), padding with
+/// black outside the photo, resizes to the model input and normalises to
+/// (v - 127.5) / 128, NHWC RGB. Head tilt is not corrected. The face is
+/// repeated for every batch slot the model expects.
 Float32List _faceToInput(_CropRequest r) {
   var image = img.decodeJpg(r.jpeg);
   if (image == null) throw const FormatException('Unreadable photo');
   if (image.numChannels != 3) image = image.convert(numChannels: 3);
 
-  final box = r.box;
-  final left = math.max(0, (box.left - box.width * 0.2).floor());
-  final top = math.max(0, (box.top - box.height * 0.2).floor());
-  final right = math.min(image.width, (box.right + box.width * 0.2).ceil());
-  final bottom = math.min(image.height, (box.bottom + box.height * 0.2).ceil());
-  if (right - left < 1 || bottom - top < 1) {
-    throw StateError('Face box outside the photo');
-  }
+  final sq = faceCropSquare(r.box);
+  final x0 = math.max(0, sq.left);
+  final y0 = math.max(0, sq.top);
+  final x1 = math.min(image.width, sq.left + sq.side);
+  final y1 = math.min(image.height, sq.top + sq.side);
+  if (x1 <= x0 || y1 <= y0) throw StateError('Face box outside the photo');
 
+  // New images are zero-filled, i.e. black.
+  final square = img.Image(width: sq.side, height: sq.side, numChannels: 3);
+  for (var y = y0; y < y1; y++) {
+    for (var x = x0; x < x1; x++) {
+      square.setPixel(x - sq.left, y - sq.top, image.getPixel(x, y));
+    }
+  }
   final face = img.copyResize(
-    img.copyCrop(
-      image,
-      x: left,
-      y: top,
-      width: right - left,
-      height: bottom - top,
-    ),
+    square,
     width: r.width,
     height: r.height,
     interpolation: img.Interpolation.linear,
@@ -175,12 +198,21 @@ Float32List _faceToInput(_CropRequest r) {
   return input;
 }
 
-List<double> _l2Normalise(List<double> v) {
+/// Unit-length copy of [v]; throws [StateError] for a zero or non-finite
+/// vector so a broken embedding can never be stored or matched.
+@visibleForTesting
+List<double> l2NormaliseEmbedding(List<double> v) {
   var sum = 0.0;
   for (final x in v) {
     sum += x * x;
   }
   final norm = math.sqrt(sum);
-  if (norm == 0) return List<double>.of(v);
-  return [for (final x in v) x / norm];
+  if (norm == 0 || !norm.isFinite) {
+    throw StateError('Face model returned an unusable embedding');
+  }
+  final out = [for (final x in v) x / norm];
+  if (out.any((x) => !x.isFinite)) {
+    throw StateError('Face model returned an unusable embedding');
+  }
+  return out;
 }

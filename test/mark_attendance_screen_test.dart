@@ -91,6 +91,14 @@ class SpyRepository extends Repository {
   }
 }
 
+class FailingAttendanceRepository extends SpyRepository {
+  FailingAttendanceRepository(super.db);
+
+  @override
+  Stream<AttendanceDay?> watchAttendance(String employeeId, String date) =>
+      Stream<AttendanceDay?>.error(Exception('offline'));
+}
+
 late SpyRepository spy;
 
 Future<FakeFirebaseFirestore> pumpMark(
@@ -99,6 +107,8 @@ Future<FakeFirebaseFirestore> pumpMark(
   List<Uint8List?>? photos,
   Employee? emp,
   Map<String, Map<String, dynamic>> attendance = const {},
+  DateTime Function()? now,
+  bool failAttendance = false,
 }) async {
   Camera.instance = FakeCamera(photos ?? [for (final _ in faces) validPhoto()]);
   FaceMatcher.instance = FakeFaceMatcher(faces);
@@ -115,11 +125,18 @@ Future<FakeFirebaseFirestore> pumpMark(
           .set(entry.value);
     }
   });
-  spy = SpyRepository(fake);
+  spy = failAttendance
+      ? FailingAttendanceRepository(fake)
+      : SpyRepository(fake);
   Repository.instance = spy;
   await t.pumpWidget(
     MaterialApp(
-      home: MarkAttendanceScreen(user: user, site: site, employee: e),
+      home: MarkAttendanceScreen(
+        user: user,
+        site: site,
+        employee: e,
+        now: now ?? DateTime.now,
+      ),
     ),
   );
   await t.pump();
@@ -340,5 +357,61 @@ void main() {
     await t.pump();
     await settle(t);
     expect((Camera.instance as FakeCamera).calls, 1);
+  });
+
+  testWidgets('expired match does not write', (t) async {
+    var clock = DateTime.now();
+    final f = await pumpMark(t, faces: [matchFace], now: () => clock);
+    await take(t);
+    expect(enabled(t, 'Mark in'), isTrue);
+    clock = clock.add(const Duration(minutes: 2, seconds: 1));
+    await t.tap(btn('Mark in'));
+    await t.pump();
+    await settle(t);
+    expect(spy.markIns, 0);
+    expect(await doc(t, f, 'e1_$today'), isNull);
+    expect(find.text('Photo expired, please take a new photo'), findsOneWidget);
+    expect(find.text('Photo matched'), findsNothing);
+    expect(enabled(t, 'Mark in'), isFalse);
+  });
+
+  testWidgets('match just inside the lifetime still writes', (t) async {
+    var clock = DateTime.now();
+    await pumpMark(t, faces: [matchFace], now: () => clock);
+    await take(t);
+    clock = clock.add(const Duration(minutes: 1, seconds: 59));
+    await t.tap(btn('Mark in'));
+    await t.pump();
+    await settle(t);
+    expect(spy.markIns, 1);
+  });
+
+  testWidgets('going to background clears the match', (t) async {
+    await pumpMark(t, faces: [matchFace]);
+    await take(t);
+    expect(enabled(t, 'Mark in'), isTrue);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await t.pump();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump();
+    expect(find.text('Photo matched'), findsNothing);
+    expect(enabled(t, 'Mark in'), isFalse);
+    expect(spy.markIns, 0);
+  });
+
+  testWidgets('attendance stream error shows an error, not a spinner', (
+    t,
+  ) async {
+    await pumpMark(t, faces: [matchFace], failAttendance: true);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(
+      find.text('Could not load attendance. Check your connection.'),
+      findsOneWidget,
+    );
+    expect(find.text('Take photo'), findsNothing);
   });
 }

@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../face/face_matcher.dart';
@@ -15,9 +15,12 @@ class _Match {
   final AttendanceAction action;
   final double score;
 
-  /// Device time when the photo matched (display only).
+  /// Device time when the photo matched; also used for [matchLifetime].
   final DateTime at;
 }
+
+/// How long a face match may be used before a new photo is needed.
+const Duration matchLifetime = Duration(minutes: 2);
 
 class MarkAttendanceScreen extends StatefulWidget {
   const MarkAttendanceScreen({
@@ -25,21 +28,27 @@ class MarkAttendanceScreen extends StatefulWidget {
     required this.user,
     required this.site,
     required this.employee,
+    this.now = DateTime.now,
   });
 
   final AppUser user;
   final Site site;
   final Employee employee;
 
+  /// Clock used for match expiry; tests inject a fake one.
+  final DateTime Function() now;
+
   @override
   State<MarkAttendanceScreen> createState() => _MarkAttendanceScreenState();
 }
 
-class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
+class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
+    with WidgetsBindingObserver {
   late final Future<Uint8List?> _registered;
   StreamSubscription<AttendanceDay?>? _sub;
   AttendanceDay? _day;
   bool _loaded = false;
+  bool _loadFailed = false;
   _Match? _match;
   String? _error;
   bool _analysing = false;
@@ -51,6 +60,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _registered = Repository.instance
         .getEmployeePhoto(widget.employee.id)
         .catchError((Object _) => null);
@@ -68,19 +78,38 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
             setState(() {
               _day = day;
               _loaded = true;
+              _loadFailed = false;
               if (_match != null && _match!.action != _action) {
                 _match = null;
               }
             });
           },
           onError: (Object e) {
-            if (mounted) showSnack(context, 'Could not load attendance: $e');
+            if (!mounted) return;
+            // Without the day we cannot tell in from out: no marking.
+            setState(() {
+              _loaded = true;
+              _loadFailed = true;
+              _match = null;
+            });
+            showSnack(context, 'Could not load attendance: $e');
           },
         );
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A match must not survive the phone being put away.
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden) &&
+        _match != null) {
+      setState(() => _match = null);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     super.dispose();
   }
@@ -117,8 +146,10 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
           );
           switch (outcome) {
             case Matched(score: final score):
-              match = _Match(action: action, score: score, at: DateTime.now());
+              _logScore(score);
+              match = _Match(action: action, score: score, at: widget.now());
             case NotMatched(score: final score):
+              _logScore(score);
               error = 'User photo does not match';
               _recordMismatch(action, score, prepared);
             case IncompatibleModel():
@@ -135,6 +166,14 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
       _match = (match != null && match.action == _action) ? match : null;
       _error = error;
     });
+  }
+
+  void _logScore(double score) {
+    if (kDebugMode) {
+      debugPrint(
+        'face score ${score.toStringAsFixed(3)} (threshold $matchThreshold)',
+      );
+    }
   }
 
   void _recordMismatch(AttendanceAction action, double score, Uint8List photo) {
@@ -156,7 +195,12 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
 
   void _commit() {
     final match = _match;
-    if (match == null || match.action != _action) return;
+    if (match == null || match.action != _action || _loadFailed) return;
+    if (widget.now().difference(match.at) > matchLifetime) {
+      setState(() => _match = null);
+      showSnack(context, 'Photo expired, please take a new photo');
+      return;
+    }
     // Consume the match before writing so a second tap finds nothing.
     if (dateKey(DateTime.now()) != _dayKey) {
       // Midnight passed since this screen opened: the match is for old day.
@@ -204,6 +248,11 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
       appBar: AppBar(title: Text(widget.employee.name)),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
+          : _loadFailed
+          ? const EmptyState(
+              icon: Icons.error_outline,
+              message: 'Could not load attendance. Check your connection.',
+            )
           : MaxWidth(
               child: ListView(
                 padding: const EdgeInsets.all(16),

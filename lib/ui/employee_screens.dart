@@ -151,11 +151,18 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
     Uint8List? photo;
     List<double>? embedding;
     String? error;
+    if (_analysing) return;
+    // Busy before the camera opens so a second tap cannot open it again.
+    setState(() => _analysing = true);
     try {
       final raw = await Camera.instance.takePhoto();
-      if (raw == null || !mounted) return;
+      if (!mounted) return;
+      if (raw == null) {
+        // Cancelled: keep the previous photo, if any.
+        setState(() => _analysing = false);
+        return;
+      }
       setState(() {
-        _analysing = true;
         _error = null;
         _photo = null;
         _embedding = null;
