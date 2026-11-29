@@ -214,4 +214,49 @@ void main() {
     expect(d['siteId'], 's1');
     expect(ph.docs.single.id, q.docs.single.id);
   });
+
+  testWidgets('double tap Submit creates one employee', (t) async {
+    Camera.instance = FakeCamera([validPhoto()]);
+    FaceMatcher.instance = FakeFaceMatcher([
+      const FaceFound([1.0]),
+    ]);
+    final fake = await pumpApp(
+      t,
+      const EmployeesScreen(user: user, site: site),
+    );
+    await t.tap(find.byTooltip('Add employee'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Ramesh');
+    await takePhoto(t);
+    await t.tap(find.text(consentText));
+    await t.pump();
+    final submit = find.widgetWithText(FilledButton, 'Submit');
+    final onPressed = t.widget<FilledButton>(submit).onPressed!;
+    onPressed();
+    onPressed();
+    await t.pumpAndSettle();
+    expect(find.byType(EmployeesScreen), findsOneWidget);
+    expect(find.byType(AddEmployeeScreen), findsNothing);
+    late QuerySnapshot<Map<String, dynamic>> q;
+    await t.runAsync(() async {
+      q = await fake.collection('ATTENDANCE_employees').get();
+    });
+    expect(q.docs.length, 1);
+  });
+
+  testWidgets('camera throwing shows message', (t) async {
+    Camera.instance = ThrowingCamera();
+    FaceMatcher.instance = FakeFaceMatcher();
+    await pumpApp(t, const AddEmployeeScreen(user: user, site: site));
+    await t.tap(find.text('Take photo'));
+    await t.pump();
+    await settle(t);
+    expect(find.text('Could not read photo, please retake'), findsOneWidget);
+    expect(submitEnabled(t), isFalse);
+  });
+}
+
+class ThrowingCamera implements Camera {
+  @override
+  Future<Uint8List?> takePhoto() async => throw StateError('no permission');
 }

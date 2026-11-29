@@ -113,6 +113,7 @@ class _RegisterSiteScreenState extends State<RegisterSiteScreen> {
   final _name = TextEditingController();
   final _quotation = TextEditingController();
   final _city = TextEditingController();
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -123,11 +124,14 @@ class _RegisterSiteScreenState extends State<RegisterSiteScreen> {
   }
 
   bool get _valid =>
+      !_submitting &&
       _name.text.trim().isNotEmpty &&
       _quotation.text.trim().isNotEmpty &&
       _city.text.trim().isNotEmpty;
 
   void _submit() {
+    if (_submitting) return;
+    _submitting = true;
     final messenger = ScaffoldMessenger.of(context);
     final saved = Repository.instance
         .createSite(

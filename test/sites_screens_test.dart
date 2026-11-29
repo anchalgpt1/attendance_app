@@ -1,6 +1,7 @@
 import 'package:attendance_app/models.dart';
 import 'package:attendance_app/ui/sites_screens.dart';
 import 'package:attendance_app/repository.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -39,6 +40,25 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(SitesScreen), findsOneWidget);
     expect(find.textContaining('Could not save site'), findsOneWidget);
+  });
+
+  testWidgets('double tap Submit creates one site', (t) async {
+    final fake = await pumpApp(t, const SitesScreen(user: user));
+    await t.tap(find.byTooltip('Register site'));
+    await t.pumpAndSettle();
+    await enterFields(t, ['A', 'Q', 'C']);
+    final submit = find.widgetWithText(FilledButton, 'Submit');
+    final onPressed = t.widget<FilledButton>(submit).onPressed!;
+    onPressed();
+    onPressed();
+    await t.pumpAndSettle();
+    expect(find.byType(SitesScreen), findsOneWidget);
+    expect(find.byType(RegisterSiteScreen), findsNothing);
+    late QuerySnapshot<Map<String, dynamic>> q;
+    await t.runAsync(() async {
+      q = await fake.collection('ATTENDANCE_sites').get();
+    });
+    expect(q.docs.length, 1);
   });
 
   testWidgets('empty state', (t) async {

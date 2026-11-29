@@ -124,6 +124,7 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
   String? _error;
   bool _analysing = false;
   bool _consent = false;
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -133,24 +134,25 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
 
   bool get _valid =>
       !_analysing &&
+      !_submitting &&
       _name.text.trim().isNotEmpty &&
       _embedding != null &&
       _photo != null &&
       _consent;
 
   Future<void> _takePhoto() async {
-    final raw = await Camera.instance.takePhoto();
-    if (raw == null || !mounted) return;
-    setState(() {
-      _analysing = true;
-      _error = null;
-      _photo = null;
-      _embedding = null;
-    });
     Uint8List? photo;
     List<double>? embedding;
     String? error;
     try {
+      final raw = await Camera.instance.takePhoto();
+      if (raw == null || !mounted) return;
+      setState(() {
+        _analysing = true;
+        _error = null;
+        _photo = null;
+        _embedding = null;
+      });
       final prepared = await preparePhoto(raw);
       final result = await FaceMatcher.instance.analyze(prepared);
       switch (result) {
@@ -175,6 +177,8 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
   }
 
   void _submit() {
+    if (_submitting) return;
+    _submitting = true;
     final messenger = ScaffoldMessenger.of(context);
     final saved = Repository.instance
         .createEmployee(
