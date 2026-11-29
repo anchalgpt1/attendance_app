@@ -46,15 +46,22 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
 
   AttendanceAction get _action => nextAction(_day);
 
+  late String _dayKey;
+
   @override
   void initState() {
     super.initState();
-    final repo = Repository.instance;
-    _registered = repo
+    _registered = Repository.instance
         .getEmployeePhoto(widget.employee.id)
         .catchError((Object _) => null);
-    _sub = repo
-        .watchAttendance(widget.employee.id, dateKey(DateTime.now()))
+    _dayKey = dateKey(DateTime.now());
+    _subscribe();
+  }
+
+  void _subscribe() {
+    _sub?.cancel();
+    _sub = Repository.instance
+        .watchAttendance(widget.employee.id, _dayKey)
         .listen(
           (day) {
             if (!mounted) return;
@@ -83,14 +90,18 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
     if (action == AttendanceAction.complete || _analysing) return;
     _Match? match;
     String? error;
+    setState(() {
+      _analysing = true;
+      _error = null;
+      _match = null;
+    });
     try {
       final raw = await Camera.instance.takePhoto();
-      if (raw == null || !mounted) return;
-      setState(() {
-        _analysing = true;
-        _error = null;
-        _match = null;
-      });
+      if (raw == null) {
+        if (mounted) setState(() => _analysing = false);
+        return;
+      }
+      if (!mounted) return;
       final prepared = await preparePhoto(raw);
       final result = await FaceMatcher.instance.analyze(prepared);
       switch (result) {
@@ -147,6 +158,17 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
     final match = _match;
     if (match == null || match.action != _action) return;
     // Consume the match before writing so a second tap finds nothing.
+    if (dateKey(DateTime.now()) != _dayKey) {
+      // Midnight passed since this screen opened: the match is for old day.
+      setState(() {
+        _match = null;
+        _day = null;
+        _dayKey = dateKey(DateTime.now());
+      });
+      _subscribe();
+      showSnack(context, 'New day started, please take a new photo');
+      return;
+    }
     setState(() => _match = null);
     final repo = Repository.instance;
     final Future<void> write;
@@ -178,7 +200,6 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
     final scheme = Theme.of(context).colorScheme;
     final action = _action;
     final match = _match;
-    final now = DateTime.now();
     return Scaffold(
       appBar: AppBar(title: Text(widget.employee.name)),
       body: !_loaded
@@ -222,7 +243,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'Today · ${formatDate(now)}',
+                    'Today · ${formatDate(parseDateKey(_dayKey))}',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleMedium,
                   ),

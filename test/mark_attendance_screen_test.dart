@@ -49,6 +49,50 @@ Future<void> settle(WidgetTester t) async {
   await t.pump();
 }
 
+class SpyRepository extends Repository {
+  SpyRepository(super.db);
+  int markIns = 0;
+  int markOuts = 0;
+
+  @override
+  Future<void> markIn({
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+    required DateTime at,
+    required double score,
+  }) {
+    markIns++;
+    return super.markIn(
+      by: by,
+      site: site,
+      employee: employee,
+      at: at,
+      score: score,
+    );
+  }
+
+  @override
+  Future<void> markOut({
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+    required DateTime at,
+    required double score,
+  }) {
+    markOuts++;
+    return super.markOut(
+      by: by,
+      site: site,
+      employee: employee,
+      at: at,
+      score: score,
+    );
+  }
+}
+
+late SpyRepository spy;
+
 Future<FakeFirebaseFirestore> pumpMark(
   WidgetTester t, {
   required List<FaceResult> faces,
@@ -71,7 +115,8 @@ Future<FakeFirebaseFirestore> pumpMark(
           .set(entry.value);
     }
   });
-  Repository.instance = Repository(fake);
+  spy = SpyRepository(fake);
+  Repository.instance = spy;
   await t.pumpWidget(
     MaterialApp(
       home: MarkAttendanceScreen(user: user, site: site, employee: e),
@@ -116,7 +161,17 @@ void main() {
     expect(enabled(t, 'Mark in'), isFalse);
     await take(t);
     expect(find.text('Photo matched'), findsOneWidget);
-    expect(find.textContaining(formatDateNow()), findsWidgets);
+    final matchedNow = DateTime.now();
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            w.data != null &&
+            w.data!.startsWith(formatDate(matchedNow)) &&
+            !w.data!.startsWith('Today'),
+      ),
+      findsOneWidget,
+    );
     expect(enabled(t, 'Mark in'), isTrue);
     await t.tap(btn('Mark in'));
     await t.pump();
@@ -252,14 +307,38 @@ void main() {
     onPressed();
     await t.pump();
     await settle(t);
-    final d = await doc(t, f, 'e1_$today');
-    expect(d!['inAt'], isNotNull);
-    final writes = (await t.runAsync(
-      () => f.collection('ATTENDANCE_attendance').get(),
-    ))!.docs.length;
-    expect(writes, 1);
+    expect(spy.markIns, 1);
+    expect(spy.markOuts, 0);
+    expect((await doc(t, f, 'e1_$today'))!['inAt'], isNotNull);
     expect(enabled(t, 'Mark out'), isFalse);
   });
-}
 
-String formatDateNow() => formatDate(DateTime.now());
+  testWidgets('two mismatches record two docs', (t) async {
+    final f = await pumpMark(t, faces: [otherFace, otherFace]);
+    await take(t);
+    await take(t, 'Retake photo');
+    expect(find.text('User photo does not match'), findsOneWidget);
+    expect(await mismatchCount(t, f), 2);
+  });
+
+  testWidgets('multiple faces', (t) async {
+    final f = await pumpMark(t, faces: [const MultipleFaces()]);
+    await take(t);
+    expect(find.text('More than one face'), findsOneWidget);
+    expect(await mismatchCount(t, f), 0);
+  });
+
+  testWidgets('double tap Take photo opens camera once', (t) async {
+    await pumpMark(t, faces: [matchFace]);
+    final onPressed = t
+        .widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Take photo'),
+        )
+        .onPressed!;
+    onPressed();
+    onPressed();
+    await t.pump();
+    await settle(t);
+    expect((Camera.instance as FakeCamera).calls, 1);
+  });
+}
