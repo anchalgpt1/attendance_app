@@ -8,6 +8,8 @@ class AppUser {
   final String name;
   final String role;
 
+  bool get isManager => role == 'manager';
+
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
     return AppUser(

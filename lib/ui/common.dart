@@ -94,3 +94,11 @@ String todayStatus(AttendanceDay? day) {
   final inPart = 'In ${formatTime(day!.inAt)}';
   return day.outAt == null ? inPart : '$inPart · Out ${formatTime(day.outAt)}';
 }
+
+/// Manager view: `Present · In 9:42 AM · Out 6:05 PM` / `Present · In 9:42 AM`
+/// / `Absent`.
+String managerStatus(AttendanceDay? day) {
+  if (day?.inAt == null) return 'Absent';
+  final inPart = 'Present · In ${formatTime(day!.inAt)}';
+  return day.outAt == null ? inPart : '$inPart · Out ${formatTime(day.outAt)}';
+}

@@ -20,11 +20,12 @@ class SitesScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Sites'),
         actions: [
-          IconButton(
-            tooltip: 'Register site',
-            icon: const Icon(Icons.add),
-            onPressed: () => _register(context),
-          ),
+          if (!user.isManager)
+            IconButton(
+              tooltip: 'Register site',
+              icon: const Icon(Icons.add),
+              onPressed: () => _register(context),
+            ),
         ],
       ),
       body: StreamBuilder<List<Site>>(
@@ -40,6 +41,12 @@ class SitesScreen extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           final sites = snap.data!;
+          if (sites.isEmpty && user.isManager) {
+            return const EmptyState(
+              icon: Icons.location_city_outlined,
+              message: 'No sites yet',
+            );
+          }
           if (sites.isEmpty) {
             return Column(
               mainAxisAlignment: MainAxisAlignment.center,

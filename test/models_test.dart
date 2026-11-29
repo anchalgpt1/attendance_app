@@ -34,4 +34,40 @@ void main() {
   test('dateKey pads', () {
     expect(dateKey(DateTime(2026, 3, 7, 23, 59)), '2026-03-07');
   });
+
+  test('isManager only for manager', () {
+    expect(const AppUser(uid: 'u', name: 'n', role: 'manager').isManager, true);
+    expect(
+      const AppUser(uid: 'u', name: 'n', role: 'supervisor').isManager,
+      false,
+    );
+    expect(const AppUser(uid: 'u', name: 'n', role: 'x').isManager, false);
+  });
+
+  test('managerStatus', () {
+    expect(managerStatus(null), 'Absent');
+    expect(
+      managerStatus(
+        AttendanceDay(
+          id: 'a',
+          employeeId: 'e',
+          date: 'd',
+          inAt: DateTime(2026, 1, 1, 9, 42),
+        ),
+      ),
+      'Present · In 9:42 AM',
+    );
+    expect(
+      managerStatus(
+        AttendanceDay(
+          id: 'a',
+          employeeId: 'e',
+          date: 'd',
+          inAt: DateTime(2026, 1, 1, 9, 42),
+          outAt: DateTime(2026, 1, 1, 18, 5),
+        ),
+      ),
+      'Present · In 9:42 AM · Out 6:05 PM',
+    );
+  });
 }

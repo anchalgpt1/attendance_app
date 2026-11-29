@@ -7,6 +7,7 @@ import '../models.dart';
 import '../photo.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'download_attendance_screen.dart';
 import 'mark_attendance_screen.dart';
 
 class EmployeesScreen extends StatelessWidget {
@@ -21,6 +22,14 @@ class EmployeesScreen extends StatelessWidget {
     ),
   );
 
+  void _download(BuildContext context, [Employee? employee]) =>
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              DownloadAttendanceScreen(site: site, employee: employee),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final repo = Repository.instance;
@@ -28,11 +37,18 @@ class EmployeesScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(site.name),
         actions: [
-          IconButton(
-            tooltip: 'Add employee',
-            icon: const Icon(Icons.person_add_alt_1),
-            onPressed: () => _add(context),
-          ),
+          if (user.isManager)
+            IconButton(
+              tooltip: 'Download attendance',
+              icon: const Icon(Icons.download),
+              onPressed: () => _download(context),
+            )
+          else
+            IconButton(
+              tooltip: 'Add employee',
+              icon: const Icon(Icons.person_add_alt_1),
+              onPressed: () => _add(context),
+            ),
         ],
       ),
       body: StreamBuilder<List<Employee>>(
@@ -48,6 +64,12 @@ class EmployeesScreen extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           final employees = snap.data!;
+          if (employees.isEmpty && user.isManager) {
+            return const EmptyState(
+              icon: Icons.groups_outlined,
+              message: 'No employees yet',
+            );
+          }
           if (employees.isEmpty) {
             return Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -90,17 +112,23 @@ class EmployeesScreen extends StatelessWidget {
                           e.name,
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        subtitle: Text(todayStatus(days[e.id])),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => MarkAttendanceScreen(
-                              user: user,
-                              site: site,
-                              employee: e,
-                            ),
-                          ),
+                        subtitle: Text(
+                          user.isManager
+                              ? managerStatus(days[e.id])
+                              : todayStatus(days[e.id]),
                         ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: user.isManager
+                            ? () => _download(context, e)
+                            : () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => MarkAttendanceScreen(
+                                    user: user,
+                                    site: site,
+                                    employee: e,
+                                  ),
+                                ),
+                              ),
                       ),
                     );
                   },
