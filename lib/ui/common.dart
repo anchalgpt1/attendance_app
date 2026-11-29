@@ -17,6 +17,10 @@ const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 String formatDate(DateTime d) =>
     '${_weekdays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]} ${d.year}';
 
+/// `01 Nov 2026`.
+String formatDayMonthYear(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')} ${_months[d.month - 1]} ${d.year}';
+
 String formatTime(DateTime? d) {
   if (d == null) return '—';
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
@@ -88,5 +92,13 @@ class EmptyState extends StatelessWidget {
 String todayStatus(AttendanceDay? day) {
   if (day?.inAt == null) return 'Not marked';
   final inPart = 'In ${formatTime(day!.inAt)}';
+  return day.outAt == null ? inPart : '$inPart · Out ${formatTime(day.outAt)}';
+}
+
+/// Manager view: `Present · In 9:42 AM · Out 6:05 PM` / `Present · In 9:42 AM`
+/// / `Absent`.
+String managerStatus(AttendanceDay? day) {
+  if (day?.inAt == null) return 'Absent';
+  final inPart = 'Present · In ${formatTime(day!.inAt)}';
   return day.outAt == null ? inPart : '$inPart · Out ${formatTime(day.outAt)}';
 }

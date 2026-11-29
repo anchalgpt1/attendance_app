@@ -248,6 +248,17 @@ void main() {
     expect(await mismatchCount(t, f), 1);
   });
 
+  testWidgets('Take photo and hint sit above Mark in', (t) async {
+    await pumpMark(t, faces: []);
+    const hint = 'Please click user photo to mark their attendance';
+    expect(find.text(hint), findsOneWidget);
+    final photoY = t.getTopLeft(find.text('Take photo')).dy;
+    final hintY = t.getTopLeft(find.text(hint)).dy;
+    final markY = t.getTopLeft(find.text('Mark in')).dy;
+    expect(photoY, lessThan(hintY));
+    expect(hintY, lessThan(markY));
+  });
+
   testWidgets('camera cancelled', (t) async {
     final f = await pumpMark(t, faces: [], photos: [null]);
     await take(t);

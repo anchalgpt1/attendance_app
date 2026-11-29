@@ -1,4 +1,5 @@
 import 'package:attendance_app/models.dart';
+import 'package:attendance_app/ui/employee_screens.dart';
 import 'package:attendance_app/ui/sites_screens.dart';
 import 'package:attendance_app/repository.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -114,5 +115,34 @@ void main() {
     expect(find.text('Lodha Park'), findsOneWidget);
     expect(docs!.single['name'], 'Lodha Park');
     expect(docs.single['createdByUid'], 'u1');
+  });
+
+  group('manager', () {
+    const manager = AppUser(uid: 'm1', name: 'Mgr', role: 'manager');
+
+    testWidgets('empty state has no register actions', (t) async {
+      await pumpApp(t, const SitesScreen(user: manager));
+      expect(find.text('No sites yet'), findsOneWidget);
+      expect(find.text('Register a new site'), findsNothing);
+      expect(find.byTooltip('Register site'), findsNothing);
+    });
+
+    testWidgets('lists sites and opens employees', (t) async {
+      final fake = await pumpApp(t, const SitesScreen(user: manager));
+      await t.runAsync(() async {
+        await fake.collection('ATTENDANCE_sites').add({
+          'name': 'Lodha Park',
+          'quotationNumber': 'Q1',
+          'city': 'Mumbai',
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await t.pump();
+      await t.pump();
+      expect(find.byTooltip('Register site'), findsNothing);
+      await t.tap(find.text('Lodha Park'));
+      await t.pumpAndSettle();
+      expect(find.byType(EmployeesScreen), findsOneWidget);
+    });
   });
 }

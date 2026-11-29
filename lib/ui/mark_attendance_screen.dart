@@ -310,6 +310,26 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
                       style: TextStyle(fontWeight: FontWeight.bold),
                     )
                   else ...[
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      onPressed: _analysing ? null : _takePhoto,
+                      icon: const Icon(Icons.photo_camera_outlined),
+                      label: Text(
+                        (match == null && _error == null)
+                            ? 'Take photo'
+                            : 'Retake photo',
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Please click user photo to mark their attendance',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 16),
                     if (_analysing)
                       const Padding(
                         padding: EdgeInsets.all(16),
@@ -349,19 +369,6 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
                         action == AttendanceAction.markIn
                             ? 'Mark in'
                             : 'Mark out',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(50),
-                      ),
-                      onPressed: _analysing ? null : _takePhoto,
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      label: Text(
-                        (match == null && _error == null)
-                            ? 'Take photo'
-                            : 'Retake photo',
                       ),
                     ),
                   ],

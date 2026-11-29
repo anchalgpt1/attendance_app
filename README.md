@@ -46,6 +46,71 @@ time, so a phone with a changed clock can be spotted. The rules allow creating
 records and adding the single mark-out; nothing can be edited or deleted from
 the app.
 
+## Managers
+
+A manager can look at attendance but cannot register workers or mark anyone
+in or out. Only supervisors can write; the security rules enforce this by
+checking the `role` on the person's `ATTENDANCE_users` document.
+
+**Making someone a manager**
+
+1. The person installs the app and signs in with their name (this creates their
+   profile as a supervisor).
+2. Firebase console -> Firestore Database -> `ATTENDANCE_users` -> open their
+   document (find it by name).
+3. Change `role` from `supervisor` to `manager` and save.
+4. The app switches to the manager screens automatically; reopening it is
+   not needed.
+
+The `role` value must be exactly `supervisor` or `manager` (lowercase). Any
+other value shows the supervisor screens but every save is blocked.
+
+A manager who reinstalls the app or changes phone gets a new sign-in and a new
+profile as a supervisor, so they must be made a manager again (steps 2-3 on
+their new document). The old document can be left alone.
+
+**What a manager sees**
+
+- All sites, and each site's workers.
+- Every site's workers with today's status (Present · In … · Out …, or
+  Absent).
+- Reports downloaded as an Excel file (`.xlsx`) for a site, or for one worker,
+  over a date range. Open it in Excel or Google Sheets.
+
+**Offline marks:** supervisors should open the app with internet after each
+shift. Download after that; otherwise attendance marked offline may show as
+Absent.
+
+**Excel columns:** `Employee name`, `Date`, `Attendance` (Present or Absent),
+`In time`, `Out time`. There is one row per worker per day in the chosen
+range, starting from the later of the chosen From date and the day the
+worker was registered (a day with a record is never dropped); absent workers are listed with blank times.
+
+**Date rules for downloads** (these apply to the Excel download only)
+
+- Only the last 6 months can be downloaded.
+- Today can never be chosen (the day is not finished yet).
+- The default date is yesterday.
+
+## Indexes
+
+Reports for a site or a worker over a date range need two composite indexes
+on `ATTENDANCE_attendance`: `siteId` + `date`, and `employeeId` + `date`
+(both ascending). They are listed in `firestore.indexes.json`. Create them
+either by:
+
+- Console: https://console.firebase.google.com/project/attendance-app-d3a5a/firestore/indexes
+  -> **Composite** -> **Create index**, collection `ATTENDANCE_attendance`,
+  fields as above (ascending), query scope **Collection**. Wait until each
+  shows **Enabled**; or
+- CLI: `firebase deploy --only firestore:indexes`.
+
+## Rules update
+
+After the manager change the rules **must be republished**: paste
+`firestore.rules` -> Firestore -> Rules -> **Publish**. Until you do, managers
+can still write.
+
 ## Reviewing failed matches
 
 Firebase console -> Firestore Database -> `ATTENDANCE_photoMismatches`. Each
@@ -77,6 +142,10 @@ be registered again" and must be re-registered.
 
 - [ ] **Publish the rules**: paste `firestore.rules` -> Firestore -> Rules ->
       **Publish**.
+- [ ] **Republish the rules** after the manager change (see Managers above).
+- [ ] **Create the two composite indexes** (see Indexes above).
+- [ ] **Open a downloaded report in Excel or Google Sheets** and check it reads
+      correctly.
 - [ ] **Rules Playground checks** (Rules tab -> Rules Playground):
   - a supervisor creating their own `ATTENDANCE_users/{uid}` doc with
     `role: "supervisor"` -> allow
@@ -84,6 +153,7 @@ be registered again" and must be re-registered.
   - a second create of the same attendance id -> deny
   - a second mark-out on the same attendance doc -> deny
   - a `photoMismatches` create with someone else's `supervisorUid` -> deny
+  - an attendance or site create by a user whose `role` is `manager` -> deny
 - [ ] **Tune the threshold on a real phone**: register 3 or more people, take
       5 match photos of each, plus photos of other people in different light.
       A debug build prints a `face score 0.xxx (threshold 0.6)` line via
