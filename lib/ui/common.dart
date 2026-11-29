@@ -17,6 +17,10 @@ const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 String formatDate(DateTime d) =>
     '${_weekdays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]} ${d.year}';
 
+/// `01 Nov 2026`.
+String formatDayMonthYear(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')} ${_months[d.month - 1]} ${d.year}';
+
 String formatTime(DateTime? d) {
   if (d == null) return '—';
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;

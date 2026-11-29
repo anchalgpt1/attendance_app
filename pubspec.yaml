@@ -39,6 +39,7 @@ dependencies:
   cloud_firestore: ^7.0.0
   image_picker: ^1.2.4
   image: ^4.13.1
+  archive: ^4.0.0
   google_mlkit_face_detection: ^1.0.3
   tflite_flutter: ^0.12.1
 

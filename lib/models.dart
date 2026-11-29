@@ -60,6 +60,7 @@ class Employee {
     required this.name,
     required this.faceEmbedding,
     required this.embeddingModel,
+    this.createdAt,
   });
 
   final String id;
@@ -67,6 +68,9 @@ class Employee {
   final String name;
   final List<double> faceEmbedding;
   final String embeddingModel;
+
+  /// When the worker was registered; null for legacy docs without it.
+  final DateTime? createdAt;
 
   factory Employee.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
@@ -79,6 +83,7 @@ class Employee {
           (v as num).toDouble(),
       ],
       embeddingModel: m['embeddingModel'] as String? ?? '',
+      createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
     );
   }
 }
