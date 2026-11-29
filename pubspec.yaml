@@ -37,6 +37,10 @@ dependencies:
   firebase_core: ^5.0.0
   firebase_auth: ^7.0.0
   cloud_firestore: ^7.0.0
+  image_picker: ^1.2.4
+  image: ^4.13.1
+  google_mlkit_face_detection: ^1.0.3
+  tflite_flutter: ^0.12.1
 
 dev_dependencies:
   flutter_test:
@@ -48,6 +52,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  fake_cloud_firestore: ^4.5.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -59,6 +64,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/models/mobilefacenet.tflite
 
   # To add assets to your application, add an assets section, like this:
   # assets:

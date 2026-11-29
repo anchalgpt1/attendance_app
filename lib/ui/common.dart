@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../models.dart';
+
 /// Width at which layouts switch from phone to tablet arrangement.
 const tabletBreakpoint = 600.0;
 
@@ -82,52 +84,9 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// One row of a day's attendance: who/when, check-in, check-out, total.
-class AttendanceTile extends StatelessWidget {
-  const AttendanceTile({
-    super.key,
-    required this.title,
-    required this.checkIn,
-    required this.checkOut,
-    required this.worked,
-  });
-
-  final String title;
-  final DateTime? checkIn;
-  final DateTime? checkOut;
-  final Duration? worked;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final working = checkIn != null && checkOut == null;
-    return Card(
-      elevation: 0,
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: CircleAvatar(
-          backgroundColor: working
-              ? Colors.green.shade100
-              : scheme.primaryContainer,
-          child: Icon(
-            working ? Icons.work_history_rounded : Icons.check_rounded,
-            color: working ? Colors.green.shade800 : scheme.primary,
-          ),
-        ),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(
-          'In ${formatTime(checkIn)}  ·  Out ${formatTime(checkOut)}',
-        ),
-        trailing: Text(
-          working ? 'Working' : formatDuration(worked),
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: working ? Colors.green.shade800 : scheme.onSurface,
-          ),
-        ),
-      ),
-    );
-  }
+/// `Not marked` / `In 9:42 AM` / `In 9:42 AM · Out 6:05 PM`.
+String todayStatus(AttendanceDay? day) {
+  if (day?.inAt == null) return 'Not marked';
+  final inPart = 'In ${formatTime(day!.inAt)}';
+  return day.outAt == null ? inPart : '$inPart · Out ${formatTime(day.outAt)}';
 }

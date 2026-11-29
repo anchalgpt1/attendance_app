@@ -1,0 +1,118 @@
+import 'package:attendance_app/models.dart';
+import 'package:attendance_app/ui/sites_screens.dart';
+import 'package:attendance_app/repository.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes.dart';
+
+const user = AppUser(uid: 'u1', name: 'Sup', role: 'supervisor');
+
+Future<void> enterFields(WidgetTester t, List<String> v) async {
+  final f = find.byType(TextField);
+  for (var i = 0; i < 3; i++) {
+    await t.enterText(f.at(i), v[i]);
+  }
+  await t.pump();
+}
+
+class FailingRepo extends Repository {
+  FailingRepo(super.db);
+
+  @override
+  ({String id, Future<void> saved}) createSite({
+    required AppUser by,
+    required String name,
+    required String quotationNumber,
+    required String city,
+  }) => (id: 'x', saved: Future<void>.error('boom'));
+}
+
+void main() {
+  testWidgets('failed write shows snack bar', (t) async {
+    final fake = await pumpApp(t, const SitesScreen(user: user));
+    Repository.instance = FailingRepo(fake);
+    await t.tap(find.byTooltip('Register site'));
+    await t.pumpAndSettle();
+    await enterFields(t, ['A', 'Q', 'C']);
+    await t.tap(find.widgetWithText(FilledButton, 'Submit'));
+    await t.pumpAndSettle();
+    expect(find.byType(SitesScreen), findsOneWidget);
+    expect(find.textContaining('Could not save site'), findsOneWidget);
+  });
+
+  testWidgets('double tap Submit creates one site', (t) async {
+    final fake = await pumpApp(t, const SitesScreen(user: user));
+    await t.tap(find.byTooltip('Register site'));
+    await t.pumpAndSettle();
+    await enterFields(t, ['A', 'Q', 'C']);
+    final submit = find.widgetWithText(FilledButton, 'Submit');
+    final onPressed = t.widget<FilledButton>(submit).onPressed!;
+    onPressed();
+    onPressed();
+    await t.pumpAndSettle();
+    expect(find.byType(SitesScreen), findsOneWidget);
+    expect(find.byType(RegisterSiteScreen), findsNothing);
+    late QuerySnapshot<Map<String, dynamic>> q;
+    await t.runAsync(() async {
+      q = await fake.collection('ATTENDANCE_sites').get();
+    });
+    expect(q.docs.length, 1);
+  });
+
+  testWidgets('empty state', (t) async {
+    await pumpApp(t, const SitesScreen(user: user));
+    expect(find.text('No sites yet'), findsOneWidget);
+    expect(find.text('Register a new site'), findsOneWidget);
+  });
+
+  testWidgets('list row', (t) async {
+    final fake = await pumpApp(t, const SitesScreen(user: user));
+    await t.runAsync(() async {
+      await fake.collection('ATTENDANCE_sites').add({
+        'name': 'Lodha Park',
+        'quotationNumber': 'Q-1042',
+        'city': 'Mumbai',
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await t.pump();
+    expect(find.text('Lodha Park'), findsOneWidget);
+    expect(find.textContaining('Q-1042'), findsOneWidget);
+  });
+
+  testWidgets('app bar add action', (t) async {
+    await pumpApp(t, const SitesScreen(user: user));
+    await t.tap(find.byTooltip('Register site'));
+    await t.pumpAndSettle();
+    expect(find.byType(RegisterSiteScreen), findsOneWidget);
+  });
+
+  testWidgets('submit disabled for blanks', (t) async {
+    await pumpApp(t, const RegisterSiteScreen(user: user));
+    await enterFields(t, ['  ', 'Q-1', 'Pune']);
+    final b = t.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Submit'),
+    );
+    expect(b.onPressed, isNull);
+  });
+
+  testWidgets('submit saves trimmed and returns', (t) async {
+    final fake = await pumpApp(t, const SitesScreen(user: user));
+    await t.tap(find.byTooltip('Register site'));
+    await t.pumpAndSettle();
+    await enterFields(t, [' Lodha Park ', 'Q-1042', 'Mumbai']);
+    await t.tap(find.widgetWithText(FilledButton, 'Submit'));
+    await t.pumpAndSettle();
+    final docs = await t.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      return (await fake.collection('ATTENDANCE_sites').get()).docs;
+    });
+    await t.pump();
+    expect(find.byType(SitesScreen), findsOneWidget);
+    expect(find.text('Lodha Park'), findsOneWidget);
+    expect(docs!.single['name'], 'Lodha Park');
+    expect(docs.single['createdByUid'], 'u1');
+  });
+}

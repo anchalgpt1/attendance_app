@@ -1,69 +1,112 @@
-import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../face/face_matcher.dart';
 import '../models.dart';
+import '../photo.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'mark_attendance_screen.dart';
 
-/// Employee home: today's check-in / check-out card and past days.
-class MyAttendanceScreen extends StatelessWidget {
-  const MyAttendanceScreen({super.key, required this.user});
+class EmployeesScreen extends StatelessWidget {
+  const EmployeesScreen({super.key, required this.user, required this.site});
 
   final AppUser user;
+  final Site site;
+
+  void _add(BuildContext context) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => AddEmployeeScreen(user: user, site: site),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final repo = Repository.instance;
     return Scaffold(
-      appBar: AppBar(title: Text('Hi, ${user.name}')),
-      body: StreamBuilder<List<AttendanceRecord>>(
-        stream: Repository.instance.watchMyRecords(user.uid),
+      appBar: AppBar(
+        title: Text(site.name),
+        actions: [
+          IconButton(
+            tooltip: 'Add employee',
+            icon: const Icon(Icons.person_add_alt_1),
+            onPressed: () => _add(context),
+          ),
+        ],
+      ),
+      body: StreamBuilder<List<Employee>>(
+        stream: repo.watchEmployees(site.id),
         builder: (context, snap) {
           if (snap.hasError) {
-            return EmptyState(
+            return const EmptyState(
               icon: Icons.error_outline,
-              message: '${snap.error}',
+              message: 'Could not load employees',
             );
           }
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final today = dateKey(DateTime.now());
-          final records = snap.data!;
-          final todayRecord = records.where((r) => r.date == today).firstOrNull;
-          final past = records.where((r) => r.date != today).toList();
-
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              MaxWidth(
-                child: TodayCard(user: user, record: todayRecord),
-              ),
-              const SizedBox(height: 24),
-              MaxWidth(
-                child: Text(
-                  'History',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (past.isEmpty)
+          final employees = snap.data!;
+          if (employees.isEmpty) {
+            return Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
                 const EmptyState(
-                  icon: Icons.history,
-                  message: 'No past attendance yet.',
-                )
-              else
-                for (final r in past)
-                  MaxWidth(
-                    child: AttendanceTile(
-                      title: formatDate(parseDateKey(r.date)),
-                      checkIn: r.checkIn,
-                      checkOut: r.checkOut,
-                      worked: r.worked,
-                    ),
+                  icon: Icons.groups_outlined,
+                  message: 'No employees yet',
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(200, 50),
                   ),
-            ],
+                  onPressed: () => _add(context),
+                  child: const Text('Add employee'),
+                ),
+              ],
+            );
+          }
+          return StreamBuilder<Map<String, AttendanceDay>>(
+            stream: repo.watchSiteDay(site.id, dateKey(DateTime.now())),
+            builder: (context, daySnap) {
+              final days = daySnap.data ?? const <String, AttendanceDay>{};
+              return MaxWidth(
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: employees.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) {
+                    final e = employees[i];
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        title: Text(
+                          e.name,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(todayStatus(days[e.id])),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MarkAttendanceScreen(
+                              user: user,
+                              site: site,
+                              employee: e,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
           );
         },
       ),
@@ -71,169 +114,168 @@ class MyAttendanceScreen extends StatelessWidget {
   }
 }
 
-/// Big card with today's date, a live clock and the check-in / out button.
-class TodayCard extends StatefulWidget {
-  const TodayCard({super.key, required this.user, required this.record});
+class AddEmployeeScreen extends StatefulWidget {
+  const AddEmployeeScreen({super.key, required this.user, required this.site});
 
   final AppUser user;
-  final AttendanceRecord? record;
+  final Site site;
 
   @override
-  State<TodayCard> createState() => _TodayCardState();
+  State<AddEmployeeScreen> createState() => _AddEmployeeScreenState();
 }
 
-class _TodayCardState extends State<TodayCard> {
-  late final Timer _timer;
-  DateTime _now = DateTime.now();
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => setState(() => _now = DateTime.now()),
-    );
-  }
+class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
+  final _name = TextEditingController();
+  Uint8List? _photo;
+  List<double>? _embedding;
+  String? _error;
+  bool _analysing = false;
+  bool _consent = false;
+  bool _submitting = false;
 
   @override
   void dispose() {
-    _timer.cancel();
+    _name.dispose();
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action, String done) async {
-    // Not awaited: Firestore applies it locally at once and syncs later.
-    action().catchError((Object e) {
-      if (mounted) showSnack(context, 'Could not save: $e');
+  bool get _valid =>
+      !_analysing &&
+      !_submitting &&
+      _name.text.trim().isNotEmpty &&
+      _embedding != null &&
+      _photo != null &&
+      _consent;
+
+  Future<void> _takePhoto() async {
+    Uint8List? photo;
+    List<double>? embedding;
+    String? error;
+    if (_analysing) return;
+    // Busy before the camera opens so a second tap cannot open it again.
+    setState(() => _analysing = true);
+    try {
+      final raw = await Camera.instance.takePhoto();
+      if (!mounted) return;
+      if (raw == null) {
+        // Cancelled: keep the previous photo, if any.
+        setState(() => _analysing = false);
+        return;
+      }
+      setState(() {
+        _error = null;
+        _photo = null;
+        _embedding = null;
+      });
+      final prepared = await preparePhoto(raw);
+      final result = await FaceMatcher.instance.analyze(prepared);
+      switch (result) {
+        case FaceFound(embedding: final found):
+          photo = prepared;
+          embedding = found;
+        case NoFace():
+          error = 'No face found';
+        case MultipleFaces():
+          error = 'More than one face';
+      }
+    } catch (_) {
+      error = 'Could not read photo, please retake';
+    }
+    if (!mounted) return;
+    setState(() {
+      _analysing = false;
+      _photo = photo;
+      _embedding = embedding;
+      _error = error;
     });
-    showSnack(context, done);
+  }
+
+  void _submit() {
+    if (_submitting) return;
+    _submitting = true;
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = Repository.instance
+        .createEmployee(
+          by: widget.user,
+          site: widget.site,
+          name: _name.text.trim(),
+          embedding: _embedding!,
+          embeddingModel: FaceMatcher.instance.modelId,
+          photo: _photo!,
+        )
+        .saved;
+    saved.catchError((Object e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not save employee: $e')),
+      );
+    });
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final r = widget.record;
-    final checkedIn = r?.checkIn != null;
-    final checkedOut = r?.checkOut != null;
-
-    final Widget action;
-    if (!checkedIn) {
-      action = FilledButton.icon(
-        icon: const Icon(Icons.login_rounded),
-        label: const Text('Check in'),
-        onPressed: () =>
-            _run(() => Repository.instance.checkIn(widget.user), 'Checked in'),
-      );
-    } else if (!checkedOut) {
-      action = FilledButton.icon(
-        style: FilledButton.styleFrom(backgroundColor: Colors.deepOrange),
-        icon: const Icon(Icons.logout_rounded),
-        label: const Text('Check out'),
-        onPressed: () =>
-            _run(() => Repository.instance.checkOut(r!), 'Checked out'),
-      );
-    } else {
-      action = FilledButton.icon(
-        icon: const Icon(Icons.check_circle_rounded),
-        label: Text('Done for today · ${formatDuration(r!.worked)}'),
-        onPressed: null,
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.primary,
-            Color.lerp(scheme.primary, Colors.black, 0.35)!,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Add employee')),
+      body: MaxWidth(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(
+                labelText: 'Employee name',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 16),
+            if (_photo != null)
+              Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(_photo!, height: 200, fit: BoxFit.cover),
+                ),
+              ),
+            if (_analysing)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            OutlinedButton.icon(
+              onPressed: _analysing ? null : _takePhoto,
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: Text(_photo == null ? 'Take photo' : 'Retake photo'),
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _consent,
+              onChanged: (v) => setState(() => _consent = v ?? false),
+              title: const Text(
+                'Worker has agreed to their photo being used for attendance',
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: _valid ? _submit : null,
+              child: const Text('Submit'),
+            ),
           ],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            formatDate(_now),
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.85),
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            formatTime(_now),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 40,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              _Stat(label: 'Check in', value: formatTime(r?.checkIn)),
-              _Stat(label: 'Check out', value: formatTime(r?.checkOut)),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Theme(
-            data: Theme.of(context).copyWith(
-              filledButtonTheme: FilledButtonThemeData(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: scheme.primary,
-                  disabledBackgroundColor: Colors.white.withValues(alpha: 0.85),
-                  disabledForegroundColor: Colors.green.shade800,
-                  minimumSize: const Size.fromHeight(50),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-            child: action,
-          ),
-        ],
-      ),
     );
   }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.75),
-            fontSize: 13,
-          ),
-        ),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    ),
-  );
 }
