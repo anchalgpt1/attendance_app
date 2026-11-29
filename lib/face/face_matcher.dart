@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../models.dart';
+import 'tflite_face_matcher.dart';
 
 sealed class FaceResult {
   const FaceResult();
@@ -21,20 +22,11 @@ class MultipleFaces extends FaceResult {
 }
 
 abstract class FaceMatcher {
-  /// Replaced by the real TfliteFaceMatcher in a later task; tests override.
-  static FaceMatcher instance = _UnimplementedFaceMatcher();
+  /// The on-device matcher; tests override with a fake.
+  static FaceMatcher instance = TfliteFaceMatcher();
 
   String get modelId;
   Future<FaceResult> analyze(Uint8List preparedJpeg);
-}
-
-class _UnimplementedFaceMatcher implements FaceMatcher {
-  @override
-  String get modelId => 'unimplemented';
-
-  @override
-  Future<FaceResult> analyze(Uint8List preparedJpeg) =>
-      throw UnimplementedError('Face matcher not implemented yet');
 }
 
 /// Initial threshold; tuned later.
