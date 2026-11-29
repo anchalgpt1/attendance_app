@@ -86,6 +86,23 @@ void main() {
     expect(rows.where((r) => r.employeeName == 'Cat').length, 3);
   });
 
+  test('a day with a record is never dropped', () {
+    final rows = buildAttendanceRows(
+      employees: [emp('a', 'Amit', DateTime(2026, 11, 3))],
+      records: [
+        day('a_1', 'a', DateTime(2026, 11, 2), DateTime(2026, 11, 2, 9), null),
+      ],
+      from: DateTime(2026, 11, 1),
+      to: DateTime(2026, 11, 4),
+    );
+    expect(rows.map((r) => r.date), [
+      DateTime(2026, 11, 2),
+      DateTime(2026, 11, 3),
+      DateTime(2026, 11, 4),
+    ]);
+    expect(rows.first.present, isTrue);
+  });
+
   test('records for other employees ignored', () {
     final rows = buildAttendanceRows(
       employees: [emp('a', 'amit')],

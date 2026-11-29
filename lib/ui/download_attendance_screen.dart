@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -158,29 +160,41 @@ class _DownloadAttendanceScreenState extends State<DownloadAttendanceScreen> {
             toKey,
           );
         }
-      } catch (_) {
-        snack('Connect to the internet to download attendance');
+      } catch (e) {
+        debugPrint('Attendance fetch failed: $e');
+        if (e is FirebaseException && e.code != 'unavailable') {
+          snack('Could not download attendance: ${e.code}');
+        } else {
+          snack('Connect to the internet to download attendance');
+        }
         return;
       }
       if (!mounted) return;
 
-      final rows = buildAttendanceRows(
-        employees: employees,
-        records: records,
-        from: from,
-        to: to,
-      );
-      if (rows.isEmpty) {
-        snack('No attendance to download for this range');
+      final Uint8List bytes;
+      final String name;
+      try {
+        final rows = buildAttendanceRows(
+          employees: employees,
+          records: records,
+          from: from,
+          to: to,
+        );
+        if (rows.isEmpty) {
+          snack('No attendance to download for this range');
+          return;
+        }
+        bytes = buildAttendanceXlsx(rows);
+        name = attendanceFileName(
+          siteName: site.name,
+          employeeName: employee?.name,
+          from: from,
+          to: to,
+        );
+      } catch (e) {
+        snack('Could not download attendance: $e');
         return;
       }
-      final bytes = buildAttendanceXlsx(rows);
-      final name = attendanceFileName(
-        siteName: site.name,
-        employeeName: employee?.name,
-        from: from,
-        to: to,
-      );
       try {
         if (action == _Action.save) {
           final saved = await saver.saveToDownloads(name, bytes);
@@ -253,6 +267,12 @@ class _DownloadAttendanceScreenState extends State<DownloadAttendanceScreen> {
                         )
                       : const Icon(Icons.download),
                   label: const Text('Download Excel'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "Attendance marked offline appears after the supervisor's phone is back online.",
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
             ),

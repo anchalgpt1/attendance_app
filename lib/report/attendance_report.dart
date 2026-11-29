@@ -22,7 +22,8 @@ class AttendanceRow {
 
 DateTime _d(DateTime t) => DateTime(t.year, t.month, t.day);
 
-/// One row per worker per day in `[max(from, registration), to]`, sorted by
+/// One row per worker per day from the earlier of `max(from, registration)`
+/// and the worker's earliest record in range, to `to`; sorted by
 /// name (case-insensitive) then date.
 List<AttendanceRow> buildAttendanceRows({
   required List<Employee> employees,
@@ -45,6 +46,23 @@ List<AttendanceRow> buildAttendanceRows({
     var first = start;
     final created = e.createdAt;
     if (created != null && _d(created).isAfter(first)) first = _d(created);
+    final startKey = dateKey(start);
+    final endKey = dateKey(end);
+    String? earliestKey;
+    for (final r in records) {
+      if (r.employeeId != e.id) continue;
+      if (r.date.compareTo(startKey) < 0 || r.date.compareTo(endKey) > 0) {
+        continue;
+      }
+      if (earliestKey == null || r.date.compareTo(earliestKey) < 0) {
+        earliestKey = r.date;
+      }
+    }
+    if (earliestKey != null) {
+      final p = earliestKey.split('-').map(int.parse).toList();
+      final rd = DateTime(p[0], p[1], p[2]);
+      if (rd.isBefore(first)) first = rd;
+    }
     for (
       var d = first;
       !d.isAfter(end);

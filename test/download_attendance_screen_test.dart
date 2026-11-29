@@ -6,6 +6,7 @@ import 'package:attendance_app/models.dart';
 import 'package:attendance_app/report/excel_saver.dart';
 import 'package:attendance_app/repository.dart';
 import 'package:attendance_app/ui/download_attendance_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,14 @@ class FailingRepository extends Repository {
   @override
   Future<List<Employee>> fetchEmployeesForReport(String siteId) async =>
       throw Exception('offline');
+}
+
+class CodeRepository extends Repository {
+  CodeRepository(super.db, this.error);
+  final Object error;
+  @override
+  Future<List<Employee>> fetchEmployeesForReport(String siteId) async =>
+      throw error;
 }
 
 late FakeExcelSaver saver;
@@ -112,6 +121,67 @@ void main() {
     expect('<row '.allMatches(s).length, 3);
     expect(s, contains('Ramesh'));
     expect(s, contains('Suresh'));
+  });
+
+  testWidgets('shows offline hint', (t) async {
+    await pump(t);
+    expect(
+      find.text(
+        "Attendance marked offline appears after the supervisor's phone is back online.",
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('present worker row has times in the right columns', (t) async {
+    final fake = await pump(t);
+    await seed(t, fake);
+    await t.runAsync(
+      () => fake.collection('ATTENDANCE_attendance').doc('e1_2026-11-28').set({
+        'employeeId': 'e1',
+        'siteId': 's1',
+        'date': '2026-11-28',
+        'inAt': Timestamp.fromDate(DateTime(2026, 11, 28, 9, 42)),
+        'outAt': Timestamp.fromDate(DateTime(2026, 11, 28, 18, 5)),
+      }),
+    );
+    await tapDownload(t);
+    final s = sheet(saver.shared.single.$2);
+    String cell(String ref) =>
+        RegExp('<c r="$ref"[^>]*><is><t[^>]*>([^<]*)</t>').firstMatch(s)![1]!;
+    expect(cell('A2'), 'Ramesh');
+    expect(cell('B2'), '28 Nov 2026');
+    expect(cell('C2'), 'Present');
+    expect(cell('D2'), '9:42 AM');
+    expect(cell('E2'), '6:05 PM');
+    expect(cell('A3'), 'Suresh');
+    expect(cell('C3'), 'Absent');
+  });
+
+  testWidgets('firestore error shows its code', (t) async {
+    await pump(t);
+    Repository.instance = CodeRepository(
+      FakeFirebaseFirestore(),
+      FirebaseException(plugin: 'cloud_firestore', code: 'failed-precondition'),
+    );
+    await tapDownload(t);
+    expect(
+      find.text('Could not download attendance: failed-precondition'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('firestore unavailable shows connection message', (t) async {
+    await pump(t);
+    Repository.instance = CodeRepository(
+      FakeFirebaseFirestore(),
+      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+    );
+    await tapDownload(t);
+    expect(
+      find.text('Connect to the internet to download attendance'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('android save to downloads', (t) async {

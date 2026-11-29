@@ -77,14 +77,18 @@ their new document). The old document can be left alone.
 - Reports downloaded as an Excel file (`.xlsx`) for a site, or for one worker,
   over a date range. Open it in Excel or Google Sheets.
 
+**Offline marks:** supervisors should open the app with internet after each
+shift. Download after that; otherwise attendance marked offline may show as
+Absent.
+
 **Excel columns:** `Employee name`, `Date`, `Attendance` (Present or Absent),
 `In time`, `Out time`. There is one row per worker per day in the chosen
 range, starting from the later of the chosen From date and the day the
-worker was registered; absent workers are listed with blank times.
+worker was registered (a day with a record is never dropped); absent workers are listed with blank times.
 
 **Date rules for downloads** (these apply to the Excel download only)
 
-- Only the last 6 months can be viewed.
+- Only the last 6 months can be downloaded.
 - Today can never be chosen (the day is not finished yet).
 - The default date is yesterday.
 

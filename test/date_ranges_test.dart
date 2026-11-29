@@ -53,7 +53,7 @@ void main() {
     expect(clampRange(r(11, 12, 11, 20), earliest), r(11, 12, 11, 20));
   });
 
-  test('presets are clamped to earliestSelectable', () {
+  test('presets stay within the selectable range', () {
     // 31 Aug: earliest is 28 Feb; last 7 days is fine, nothing clamped.
     final d = DateTime(2026, 8, 31);
     expect(presetRange(RangePreset.last7Days, d), r(8, 24, 8, 30));

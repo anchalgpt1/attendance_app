@@ -1,10 +1,12 @@
+import 'dart:convert';
+
 import 'package:archive/archive.dart';
 import 'package:attendance_app/report/attendance_report.dart';
 import 'package:attendance_app/report/xlsx_writer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _file(Archive a, String name) =>
-    String.fromCharCodes(a.findFile(name)!.content as List<int>);
+    utf8.decode(a.findFile(name)!.content as List<int>);
 
 void main() {
   test('contains all parts, bold header, escaped inline strings', () {
@@ -53,5 +55,22 @@ void main() {
       expect(i, greaterThanOrEqualTo(0), reason: h);
       pos = i;
     }
+  });
+
+  test('strips XML-illegal characters and keeps Hindi text', () {
+    final bytes = buildXlsx(
+      sheetName: 'S',
+      header: ['H'],
+      rows: [
+        ['Ra\u000Bm\u0000\uFFFE'],
+        ['रमेश कुमार'],
+      ],
+    );
+    final s = _file(
+      ZipDecoder().decodeBytes(bytes),
+      'xl/worksheets/sheet1.xml',
+    );
+    expect(s, contains('>Ram</t>'));
+    expect(s, contains('>रमेश कुमार</t>'));
   });
 }
