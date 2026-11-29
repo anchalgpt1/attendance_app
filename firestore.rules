@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isManager() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/ATTENDANCE_users/$(request.auth.uid)).data.role == 'manager';
+    }
+
+    // name + role. Everyone starts as 'employee'; role is only changed from
+    // the Firebase console.
+    match /ATTENDANCE_users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isManager());
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'employee'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role;
+    }
+
+    // One doc per person per day: {uid}_{yyyy-MM-dd}.
+    match /ATTENDANCE_records/{recordId} {
+      allow read: if signedIn()
+        && (resource.data.uid == request.auth.uid || isManager());
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && recordId == request.auth.uid + '_' + request.resource.data.date
+        && !('checkOut' in request.resource.data);
+      // Only check-out may be added, once, by the owner.
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && !('checkOut' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['checkOut', 'checkOutServer']);
+      allow delete: if false;
+    }
+  }
+}
