@@ -46,3 +46,10 @@ SOFTWARE.
 
 Upstream MobileFaceNet_TF is Apache-2.0
 (https://github.com/sirius-ai/MobileFaceNet_TF/blob/master/LICENSE).
+
+## Training-data caveat
+
+The model weights were trained on public face datasets whose own licences may
+restrict commercial use. The MIT/Apache-2.0 licences above cover the code and
+the model file, not necessarily the training data. Review this before any
+commercial deployment.

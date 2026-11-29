@@ -1,40 +1,101 @@
 rules_version = '2';
+
+// Site Attendance. All collections carry the ATTENDANCE_ prefix so the
+// Firebase project can be shared. Every user is signed in anonymously, so
+// "signed in" means "someone using the app". Nothing can be deleted.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedIn() { return request.auth != null; }
-    function isManager() {
-      return signedIn() &&
-        get(/databases/$(database)/documents/ATTENDANCE_users/$(request.auth.uid)).data.role == 'manager';
+    function signedIn() {
+      return request.auth != null;
     }
 
-    // name + role. Everyone starts as 'employee'; role is only changed from
-    // the Firebase console.
+    function isNonEmptyString(v) {
+      return v is string && v.size() > 0;
+    }
+
+    // ATTENDANCE_users/{uid}: a supervisor profile, created once by its owner.
     match /ATTENDANCE_users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isManager());
-      allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.role == 'employee'
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0;
-      allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.role == resource.data.role;
-    }
-
-    // One doc per person per day: {uid}_{yyyy-MM-dd}.
-    match /ATTENDANCE_records/{recordId} {
-      allow read: if signedIn()
-        && (resource.data.uid == request.auth.uid || isManager());
+      allow read: if signedIn();
       allow create: if signedIn()
-        && request.resource.data.uid == request.auth.uid
-        && recordId == request.auth.uid + '_' + request.resource.data.date
-        && !('checkOut' in request.resource.data);
-      // Only check-out may be added, once, by the owner.
+        && request.auth.uid == uid
+        && request.resource.data.role == 'supervisor'
+        && isNonEmptyString(request.resource.data.name)
+        && request.resource.data.createdAt == request.time;
       allow update: if signedIn()
-        && resource.data.uid == request.auth.uid
-        && !('checkOut' in resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['checkOut', 'checkOutServer']);
+        && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+        && isNonEmptyString(request.resource.data.name);
       allow delete: if false;
     }
+
+    // ATTENDANCE_sites/{siteId}
+    match /ATTENDANCE_sites/{siteId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.createdByUid == request.auth.uid
+        && isNonEmptyString(request.resource.data.name)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ATTENDANCE_employees/{employeeId}: registered with the worker's consent.
+    match /ATTENDANCE_employees/{employeeId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.consentGiven == true
+        && isNonEmptyString(request.resource.data.name)
+        && request.resource.data.faceEmbedding is list
+        && request.resource.data.consentAt == request.time
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ATTENDANCE_employeePhotos/{employeeId}: the reference photo (JPEG bytes).
+    match /ATTENDANCE_employeePhotos/{employeeId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.photo is bytes
+        && request.resource.data.photo.size() < 300000;
+      allow update, delete: if false;
+    }
+
+    // ATTENDANCE_attendance/{employeeId}_{yyyy-MM-dd}: one worker's day.
+    match /ATTENDANCE_attendance/{attendanceId} {
+      allow read: if signedIn();
+
+      // Mark in: the id must be employeeId_date (one record per worker per
+      // day) and there must be no out* fields yet.
+      allow create: if signedIn()
+        && attendanceId == request.resource.data.employeeId + '_' + request.resource.data.date
+        && !request.resource.data.keys().hasAny(
+            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
+        && request.resource.data.inByUid == request.auth.uid
+        && request.resource.data.inServerAt == request.time;
+
+      // Mark out: only the out* fields may change, and only once.
+      allow update: if signedIn()
+        && !('outAt' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
+        && request.resource.data.outByUid == request.auth.uid
+        && request.resource.data.outServerAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ATTENDANCE_photoMismatches/{autoId}: audit trail of failed face matches.
+    match /ATTENDANCE_photoMismatches/{mismatchId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.supervisorUid == request.auth.uid
+        && request.resource.data.action in ['in', 'out']
+        && request.resource.data.photo is bytes
+        && request.resource.data.serverAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Everything else is denied by default.
   }
 }
