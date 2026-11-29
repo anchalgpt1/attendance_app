@@ -6,9 +6,8 @@ import 'package:flutter/services.dart';
 import 'firebase_options.dart';
 import 'models.dart';
 import 'repository.dart';
-import 'ui/employee_screens.dart';
 import 'ui/common.dart';
-import 'ui/manager_screens.dart';
+import 'ui/sites_screens.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -92,7 +91,7 @@ class AttendanceApp extends StatelessWidget {
 }
 
 /// Signs in anonymously, asks for a name on first launch, then routes to the
-/// employee or manager home based on `users/{uid}.role`.
+/// sites screen.
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -149,9 +148,7 @@ class _AuthGateState extends State<AuthGate> {
             }
             final user = snap.data;
             if (user == null) return NameScreen(uid: authUser.uid);
-            return user.isManager
-                ? TeamAttendanceScreen(manager: user)
-                : MyAttendanceScreen(user: user);
+            return SitesScreen(user: user);
           },
         );
       },

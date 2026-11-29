@@ -1,22 +1,19 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum UserRole { employee, manager }
-
+/// Every signed-in user is a supervisor.
 class AppUser {
   const AppUser({required this.uid, required this.name, required this.role});
 
   final String uid;
   final String name;
-  final UserRole role;
-
-  bool get isManager => role == UserRole.manager;
+  final String role;
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
     return AppUser(
       uid: d.id,
       name: m['name'] as String? ?? '',
-      role: m['role'] == 'manager' ? UserRole.manager : UserRole.employee,
+      role: m['role'] as String? ?? 'supervisor',
     );
   }
 }
@@ -32,41 +29,94 @@ DateTime parseDateKey(String key) {
   return DateTime(p[0], p[1], p[2]);
 }
 
-/// One person's attendance for one day.
-class AttendanceRecord {
-  const AttendanceRecord({
+class Site {
+  const Site({
     required this.id,
-    required this.uid,
     required this.name,
-    required this.date,
-    this.checkIn,
-    this.checkOut,
+    required this.quotationNumber,
+    required this.city,
   });
 
   final String id;
-  final String uid;
   final String name;
+  final String quotationNumber;
+  final String city;
+
+  factory Site.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? const {};
+    return Site(
+      id: d.id,
+      name: m['name'] as String? ?? '',
+      quotationNumber: m['quotationNumber'] as String? ?? '',
+      city: m['city'] as String? ?? '',
+    );
+  }
+}
+
+class Employee {
+  const Employee({
+    required this.id,
+    required this.siteId,
+    required this.name,
+    required this.faceEmbedding,
+    required this.embeddingModel,
+  });
+
+  final String id;
+  final String siteId;
+  final String name;
+  final List<double> faceEmbedding;
+  final String embeddingModel;
+
+  factory Employee.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? const {};
+    return Employee(
+      id: d.id,
+      siteId: m['siteId'] as String? ?? '',
+      name: m['name'] as String? ?? '',
+      faceEmbedding: [
+        for (final v in (m['faceEmbedding'] as List<dynamic>? ?? const []))
+          (v as num).toDouble(),
+      ],
+      embeddingModel: m['embeddingModel'] as String? ?? '',
+    );
+  }
+}
+
+/// One worker's attendance for one day.
+class AttendanceDay {
+  const AttendanceDay({
+    required this.id,
+    required this.employeeId,
+    required this.date,
+    this.inAt,
+    this.outAt,
+  });
+
+  final String id;
+  final String employeeId;
 
   /// [dateKey] of the day.
   final String date;
-  final DateTime? checkIn;
-  final DateTime? checkOut;
+  final DateTime? inAt;
+  final DateTime? outAt;
 
-  bool get isCheckedIn => checkIn != null && checkOut == null;
-
-  Duration? get worked => checkIn != null && checkOut != null
-      ? checkOut!.difference(checkIn!)
-      : null;
-
-  factory AttendanceRecord.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+  factory AttendanceDay.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
-    return AttendanceRecord(
+    return AttendanceDay(
       id: d.id,
-      uid: m['uid'] as String? ?? '',
-      name: m['name'] as String? ?? '',
+      employeeId: m['employeeId'] as String? ?? '',
       date: m['date'] as String? ?? '',
-      checkIn: (m['checkIn'] as Timestamp?)?.toDate(),
-      checkOut: (m['checkOut'] as Timestamp?)?.toDate(),
+      inAt: (m['inAt'] as Timestamp?)?.toDate(),
+      outAt: (m['outAt'] as Timestamp?)?.toDate(),
     );
   }
+}
+
+enum AttendanceAction { markIn, markOut, complete }
+
+AttendanceAction nextAction(AttendanceDay? day) {
+  if (day?.inAt == null) return AttendanceAction.markIn;
+  if (day!.outAt == null) return AttendanceAction.markOut;
+  return AttendanceAction.complete;
 }

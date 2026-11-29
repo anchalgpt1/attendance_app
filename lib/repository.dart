@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'models.dart';
@@ -5,27 +7,39 @@ import 'models.dart';
 /// All Firestore access.
 ///
 /// Collections (all prefixed with [collectionPrefix] so the Firebase project
-/// can be shared with other apps):
-/// * `ATTENDANCE_users/{uid}` – `{name, role: 'employee' | 'manager', createdAt}`
-/// * `ATTENDANCE_records/{uid}_{yyyy-MM-dd}` – one person's day:
-///   `{uid, name, date, checkIn, checkOut, checkInServer, checkOutServer}`
+/// can be shared with other apps); see the design spec, section 9, for fields:
+/// * `users/{uid}`, `sites/{id}`, `employees/{id}`, `employeePhotos/{id}`
+/// * `attendance/{employeeId}_{yyyy-MM-dd}` - one worker's day
+/// * `photoMismatches/{autoId}` - audit of failed face matches
 ///
-/// `checkIn` / `checkOut` are the device's clock so they show immediately,
-/// even offline; the `...Server` fields are Firestore server time for audit.
-/// Writes are not awaited for completion: Firestore applies them to the
-/// local cache immediately and syncs when back online.
+/// `inAt` / `outAt` are the device's clock so they show immediately, even
+/// offline; the `...ServerAt` fields are Firestore server time for audit.
+/// Writes are not awaited by callers: Firestore applies them to the local
+/// cache immediately and syncs when back online.
 const collectionPrefix = 'ATTENDANCE_';
 
 class Repository {
-  Repository._();
-  static final instance = Repository._();
+  Repository(this._db);
 
-  final _db = FirebaseFirestore.instance;
+  static Repository instance = Repository(FirebaseFirestore.instance);
 
-  CollectionReference<Map<String, dynamic>> get _users =>
-      _db.collection('${collectionPrefix}users');
-  CollectionReference<Map<String, dynamic>> get _records =>
-      _db.collection('${collectionPrefix}records');
+  final FirebaseFirestore _db;
+
+  CollectionReference<Map<String, dynamic>> _col(String name) =>
+      _db.collection('$collectionPrefix$name');
+
+  CollectionReference<Map<String, dynamic>> get _users => _col('users');
+  CollectionReference<Map<String, dynamic>> get _sites => _col('sites');
+  CollectionReference<Map<String, dynamic>> get _employees => _col('employees');
+  CollectionReference<Map<String, dynamic>> get _photos =>
+      _col('employeePhotos');
+  CollectionReference<Map<String, dynamic>> get _attendance =>
+      _col('attendance');
+  CollectionReference<Map<String, dynamic>> get _mismatches =>
+      _col('photoMismatches');
+
+  static int _byName(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
 
   // ---------------------------------------------------------------- users
 
@@ -36,53 +50,162 @@ class Repository {
 
   Future<void> createUser(String uid, String name) => _users.doc(uid).set({
     'name': name,
-    'role': UserRole.employee.name,
+    'role': 'supervisor',
     'createdAt': FieldValue.serverTimestamp(),
   });
 
-  // -------------------------------------------------------------- records
+  // ---------------------------------------------------------------- sites
 
-  static String recordId(String uid, String date) => '${uid}_$date';
+  Stream<List<Site>> watchSites() => _sites.snapshots().map((q) {
+    final list = q.docs.map(Site.fromDoc).toList();
+    list.sort((a, b) => _byName(a.name, b.name));
+    return list;
+  });
 
-  Stream<AttendanceRecord?> watchRecord(String uid, String date) => _records
-      .doc(recordId(uid, date))
-      .snapshots()
-      .map((d) => d.exists ? AttendanceRecord.fromDoc(d) : null);
+  /// Returns the new site's id immediately; the write completes in the
+  /// background.
+  String createSite({
+    required AppUser by,
+    required String name,
+    required String quotationNumber,
+    required String city,
+  }) {
+    final ref = _sites.doc();
+    ref.set({
+      'name': name,
+      'quotationNumber': quotationNumber,
+      'city': city,
+      'createdByUid': by.uid,
+      'createdByName': by.name,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
 
-  /// A person's own history, newest day first.
-  Stream<List<AttendanceRecord>> watchMyRecords(String uid) =>
-      _records.where('uid', isEqualTo: uid).snapshots().map((q) {
-        final list = q.docs.map(AttendanceRecord.fromDoc).toList();
-        // Sorted here rather than in the query to avoid a composite index.
-        list.sort((a, b) => b.date.compareTo(a.date));
+  // ------------------------------------------------------------ employees
+
+  Stream<List<Employee>> watchEmployees(String siteId) =>
+      _employees.where('siteId', isEqualTo: siteId).snapshots().map((q) {
+        final list = q.docs.map(Employee.fromDoc).toList();
+        list.sort((a, b) => _byName(a.name, b.name));
         return list;
       });
 
-  /// Everyone's records for one day (managers only).
-  Stream<List<AttendanceRecord>> watchDay(String date) =>
-      _records.where('date', isEqualTo: date).snapshots().map((q) {
-        final list = q.docs.map(AttendanceRecord.fromDoc).toList();
-        list.sort(
-          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-        );
-        return list;
-      });
+  /// Writes the employee and their reference photo in one batch. Returns the
+  /// new employee id immediately.
+  String createEmployee({
+    required AppUser by,
+    required Site site,
+    required String name,
+    required List<double> embedding,
+    required String embeddingModel,
+    required Uint8List photo,
+  }) {
+    final ref = _employees.doc();
+    final batch = _db.batch();
+    batch.set(ref, {
+      'siteId': site.id,
+      'name': name,
+      'faceEmbedding': embedding,
+      'embeddingModel': embeddingModel,
+      'consentGiven': true,
+      'consentAt': FieldValue.serverTimestamp(),
+      'createdByUid': by.uid,
+      'createdByName': by.name,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_photos.doc(ref.id), {'photo': Blob(photo)});
+    batch.commit();
+    return ref.id;
+  }
 
-  Future<void> checkIn(AppUser user) {
-    final now = DateTime.now();
-    final date = dateKey(now);
-    return _records.doc(recordId(user.uid, date)).set({
-      'uid': user.uid,
-      'name': user.name,
+  Future<Uint8List?> getEmployeePhoto(String employeeId) async {
+    final d = await _photos.doc(employeeId).get();
+    return (d.data()?['photo'] as Blob?)?.bytes;
+  }
+
+  // ----------------------------------------------------------- attendance
+
+  static String attendanceId(String employeeId, String date) =>
+      '${employeeId}_$date';
+
+  Stream<AttendanceDay?> watchAttendance(String employeeId, String date) =>
+      _attendance
+          .doc(attendanceId(employeeId, date))
+          .snapshots()
+          .map((d) => d.exists ? AttendanceDay.fromDoc(d) : null);
+
+  /// A site's attendance for one day, keyed by employee id.
+  Stream<Map<String, AttendanceDay>> watchSiteDay(String siteId, String date) =>
+      _attendance
+          .where('siteId', isEqualTo: siteId)
+          .where('date', isEqualTo: date)
+          .snapshots()
+          .map((q) {
+            final days = q.docs.map(AttendanceDay.fromDoc);
+            return {for (final d in days) d.employeeId: d};
+          });
+
+  Future<void> markIn({
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+    required DateTime at,
+    required double score,
+  }) {
+    final date = dateKey(at);
+    return _attendance.doc(attendanceId(employee.id, date)).set({
+      'employeeId': employee.id,
+      'employeeName': employee.name,
+      'siteId': site.id,
+      'siteName': site.name,
       'date': date,
-      'checkIn': Timestamp.fromDate(now),
-      'checkInServer': FieldValue.serverTimestamp(),
+      'inAt': Timestamp.fromDate(at),
+      'inServerAt': FieldValue.serverTimestamp(),
+      'inByUid': by.uid,
+      'inByName': by.name,
+      'inScore': score,
     });
   }
 
-  Future<void> checkOut(AttendanceRecord record) =>
-      _records.doc(record.id).update({
-        'checkOut': Timestamp.now(),
-        'checkOutServer': FieldValue.serverTimestamp(),
-      });
+  Future<void> markOut({
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+    required DateTime at,
+    required double score,
+  }) => _attendance.doc(attendanceId(employee.id, dateKey(at))).update({
+    'outAt': Timestamp.fromDate(at),
+    'outServerAt': FieldValue.serverTimestamp(),
+    'outByUid': by.uid,
+    'outByName': by.name,
+    'outScore': score,
+  });
+
+  // ----------------------------------------------------------- mismatches
+
+  Future<void> recordMismatch({
+    required AttendanceAction action,
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+    required DateTime at,
+    required double score,
+    required double threshold,
+    required Uint8List photo,
+  }) => _mismatches.add({
+    'action': action == AttendanceAction.markIn ? 'in' : 'out',
+    'employeeId': employee.id,
+    'employeeName': employee.name,
+    'siteId': site.id,
+    'siteName': site.name,
+    'quotationNumber': site.quotationNumber,
+    'supervisorUid': by.uid,
+    'supervisorName': by.name,
+    'attemptedAt': Timestamp.fromDate(at),
+    'serverAt': FieldValue.serverTimestamp(),
+    'score': score,
+    'threshold': threshold,
+    'photo': Blob(photo),
+  });
 }
