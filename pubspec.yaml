@@ -42,6 +42,8 @@ dependencies:
   archive: ^4.0.0
   google_mlkit_face_detection: ^1.0.3
   tflite_flutter: ^0.12.1
+  share_plus: ^13.3.1
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

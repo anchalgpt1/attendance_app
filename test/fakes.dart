@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:attendance_app/face/face_matcher.dart';
 import 'package:attendance_app/photo.dart';
+import 'package:attendance_app/report/excel_saver.dart';
 import 'package:attendance_app/repository.dart';
 
 /// Pumps [home] in a MaterialApp backed by a fresh fake Firestore.
@@ -43,5 +44,27 @@ class FakeFaceMatcher implements FaceMatcher {
   Future<FaceResult> analyze(Uint8List preparedJpeg) async {
     calls++;
     return queue.removeAt(0);
+  }
+}
+
+/// Records saves/shares instead of touching the platform.
+class FakeExcelSaver implements ExcelSaver {
+  @override
+  bool canSaveToDownloads = true;
+  Object? throwError;
+  final saved = <(String, Uint8List)>[];
+  final shared = <(String, Uint8List)>[];
+
+  @override
+  Future<String> saveToDownloads(String fileName, Uint8List bytes) async {
+    if (throwError != null) throw throwError!;
+    saved.add((fileName, bytes));
+    return fileName;
+  }
+
+  @override
+  Future<void> share(String fileName, Uint8List bytes, {Rect? origin}) async {
+    if (throwError != null) throw throwError!;
+    shared.add((fileName, bytes));
   }
 }
