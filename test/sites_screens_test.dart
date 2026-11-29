@@ -1,5 +1,6 @@
 import 'package:attendance_app/models.dart';
 import 'package:attendance_app/ui/sites_screens.dart';
+import 'package:attendance_app/repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,7 +16,31 @@ Future<void> enterFields(WidgetTester t, List<String> v) async {
   await t.pump();
 }
 
+class FailingRepo extends Repository {
+  FailingRepo(super.db);
+
+  @override
+  ({String id, Future<void> saved}) createSite({
+    required AppUser by,
+    required String name,
+    required String quotationNumber,
+    required String city,
+  }) => (id: 'x', saved: Future<void>.error('boom'));
+}
+
 void main() {
+  testWidgets('failed write shows snack bar', (t) async {
+    final fake = await pumpApp(t, const SitesScreen(user: user));
+    Repository.instance = FailingRepo(fake);
+    await t.tap(find.byTooltip('Register site'));
+    await t.pumpAndSettle();
+    await enterFields(t, ['A', 'Q', 'C']);
+    await t.tap(find.widgetWithText(FilledButton, 'Submit'));
+    await t.pumpAndSettle();
+    expect(find.byType(SitesScreen), findsOneWidget);
+    expect(find.textContaining('Could not save site'), findsOneWidget);
+  });
+
   testWidgets('empty state', (t) async {
     await pumpApp(t, const SitesScreen(user: user));
     expect(find.text('No sites yet'), findsOneWidget);

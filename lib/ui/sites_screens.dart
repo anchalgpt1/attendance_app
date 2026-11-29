@@ -125,12 +125,20 @@ class _RegisterSiteScreenState extends State<RegisterSiteScreen> {
       _city.text.trim().isNotEmpty;
 
   void _submit() {
-    Repository.instance.createSite(
-      by: widget.user,
-      name: _name.text.trim(),
-      quotationNumber: _quotation.text.trim(),
-      city: _city.text.trim(),
-    );
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = Repository.instance
+        .createSite(
+          by: widget.user,
+          name: _name.text.trim(),
+          quotationNumber: _quotation.text.trim(),
+          city: _city.text.trim(),
+        )
+        .saved;
+    saved.catchError((Object e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not save site: $e')),
+      );
+    });
     Navigator.of(context).pop();
   }
 
@@ -161,7 +169,7 @@ class _RegisterSiteScreenState extends State<RegisterSiteScreen> {
           children: [
             _field(_name, 'Site name', TextCapitalization.words),
             _field(_quotation, 'Quotation number', TextCapitalization.none),
-            _field(_city, 'City', TextCapitalization.words),
+            _field(_city, 'Site city', TextCapitalization.words),
             FilledButton(
               onPressed: _valid ? _submit : null,
               child: const Text('Submit'),

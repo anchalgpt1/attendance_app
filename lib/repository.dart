@@ -62,16 +62,15 @@ class Repository {
     return list;
   });
 
-  /// Returns the new site's id immediately; the write completes in the
-  /// background.
-  String createSite({
+  /// Returns the new site's id immediately; [saved] is the un-awaited write.
+  ({String id, Future<void> saved}) createSite({
     required AppUser by,
     required String name,
     required String quotationNumber,
     required String city,
   }) {
     final ref = _sites.doc();
-    ref.set({
+    final saved = ref.set({
       'name': name,
       'quotationNumber': quotationNumber,
       'city': city,
@@ -79,7 +78,7 @@ class Repository {
       'createdByName': by.name,
       'createdAt': FieldValue.serverTimestamp(),
     });
-    return ref.id;
+    return (id: ref.id, saved: saved);
   }
 
   // ------------------------------------------------------------ employees
@@ -92,8 +91,8 @@ class Repository {
       });
 
   /// Writes the employee and their reference photo in one batch. Returns the
-  /// new employee id immediately.
-  String createEmployee({
+  /// new employee id immediately; [saved] is the un-awaited batch commit.
+  ({String id, Future<void> saved}) createEmployee({
     required AppUser by,
     required Site site,
     required String name,
@@ -115,8 +114,7 @@ class Repository {
       'createdAt': FieldValue.serverTimestamp(),
     });
     batch.set(_photos.doc(ref.id), {'photo': Blob(photo)});
-    batch.commit();
-    return ref.id;
+    return (id: ref.id, saved: batch.commit());
   }
 
   Future<Uint8List?> getEmployeePhoto(String employeeId) async {

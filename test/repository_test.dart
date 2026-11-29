@@ -47,14 +47,16 @@ void main() {
 
   test('createEmployee writes both docs and photo round-trips', () async {
     final photo = Uint8List.fromList([1, 2, 3, 255, 0]);
-    final id = repo.createEmployee(
-      by: me,
-      site: site,
-      name: 'Ravi',
-      embedding: [0.5, 0.25],
-      embeddingModel: 'm1',
-      photo: photo,
-    );
+    final id = repo
+        .createEmployee(
+          by: me,
+          site: site,
+          name: 'Ravi',
+          embedding: [0.5, 0.25],
+          embeddingModel: 'm1',
+          photo: photo,
+        )
+        .id;
     // The write is fire-and-forget; let the fake apply the batch.
     await Future<void>.delayed(Duration.zero);
     final emp = await db.collection('ATTENDANCE_employees').doc(id).get();
