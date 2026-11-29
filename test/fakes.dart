@@ -1,7 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:attendance_app/face/face_matcher.dart';
+import 'package:attendance_app/photo.dart';
 import 'package:attendance_app/repository.dart';
 
 /// Pumps [home] in a MaterialApp backed by a fresh fake Firestore.
@@ -11,4 +15,33 @@ Future<FakeFirebaseFirestore> pumpApp(WidgetTester t, Widget home) async {
   await t.pumpWidget(MaterialApp(home: home));
   await t.pump();
   return fake;
+}
+
+/// Returns queued photos in FIFO order (null = user cancelled).
+class FakeCamera implements Camera {
+  FakeCamera([List<Uint8List?>? queue]) : queue = queue ?? [];
+  final List<Uint8List?> queue;
+  int calls = 0;
+
+  @override
+  Future<Uint8List?> takePhoto() async {
+    calls++;
+    return queue.removeAt(0);
+  }
+}
+
+/// Returns queued results in FIFO order.
+class FakeFaceMatcher implements FaceMatcher {
+  FakeFaceMatcher([List<FaceResult>? queue]) : queue = queue ?? [];
+  final List<FaceResult> queue;
+  int calls = 0;
+
+  @override
+  String modelId = 'fake-v1';
+
+  @override
+  Future<FaceResult> analyze(Uint8List preparedJpeg) async {
+    calls++;
+    return queue.removeAt(0);
+  }
 }
