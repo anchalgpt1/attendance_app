@@ -10,11 +10,29 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Only supervisors write attendance data; managers (role 'manager') are
-    // read-only. The role lives on the caller's ATTENDANCE_users doc.
+    // Supervisors mark attendance; managers (role 'manager') only read it.
+    // The role lives on the caller's ATTENDANCE_users doc.
     function isSupervisor() {
       return signedIn()
         && get(/databases/$(database)/documents/ATTENDANCE_users/$(request.auth.uid)).data.role == 'supervisor';
+    }
+
+    function isManager() {
+      return signedIn()
+        && get(/databases/$(database)/documents/ATTENDANCE_users/$(request.auth.uid)).data.role == 'manager';
+    }
+
+    // Supervisors and managers may register and re-register workers.
+    function canRegister() {
+      return isSupervisor() || isManager();
+    }
+
+    // After the batch, ATTENDANCE_employeeCodes/{code} must point at this
+    // employee. A code doc can only be created (never updated), so a code
+    // already taken by someone else makes the whole batch fail.
+    function codeOwnedAfter(employeeId, code) {
+      return existsAfter(/databases/$(database)/documents/ATTENDANCE_employeeCodes/$(code))
+        && getAfter(/databases/$(database)/documents/ATTENDANCE_employeeCodes/$(code)).data.employeeId == employeeId;
     }
 
     function isNonEmptyString(v) {
@@ -47,14 +65,38 @@ service cloud.firestore {
     }
 
     // ATTENDANCE_employees/{employeeId}: registered with the worker's consent.
+    // Re-registration may change only name, code, face data and the audit
+    // fields; consent and creation fields are frozen.
     match /ATTENDANCE_employees/{employeeId} {
       allow read: if signedIn();
-      allow create: if isSupervisor()
+      allow create: if canRegister()
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.consentGiven == true
         && isNonEmptyString(request.resource.data.name)
+        && isNonEmptyString(request.resource.data.employeeCode)
         && request.resource.data.faceEmbedding is list
         && request.resource.data.consentAt == request.time
+        && request.resource.data.createdAt == request.time
+        && codeOwnedAfter(employeeId, request.resource.data.employeeCode);
+      allow update: if canRegister()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+            ['name', 'employeeCode', 'faceEmbedding', 'embeddingModel',
+             'updatedAt', 'updatedByUid', 'updatedByName'])
+        && isNonEmptyString(request.resource.data.name)
+        && isNonEmptyString(request.resource.data.employeeCode)
+        && request.resource.data.faceEmbedding is list
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && codeOwnedAfter(employeeId, request.resource.data.employeeCode);
+      allow delete: if false;
+    }
+
+    // ATTENDANCE_employeeCodes/{code}: code -> employeeId lookup. Create-only,
+    // which is what makes a code unique: a second claim is an update, denied.
+    match /ATTENDANCE_employeeCodes/{code} {
+      allow read: if signedIn();
+      allow create: if canRegister()
+        && isNonEmptyString(request.resource.data.employeeId)
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
@@ -62,10 +104,10 @@ service cloud.firestore {
     // ATTENDANCE_employeePhotos/{employeeId}: the reference photo (JPEG bytes).
     match /ATTENDANCE_employeePhotos/{employeeId} {
       allow read: if signedIn();
-      allow create: if isSupervisor()
+      allow create, update: if canRegister()
         && request.resource.data.photo is bytes
         && request.resource.data.photo.size() < 300000;
-      allow update, delete: if false;
+      allow delete: if false;
     }
 
     // ATTENDANCE_attendance/{employeeId}_{yyyy-MM-dd}: one worker's day.
@@ -79,19 +121,31 @@ service cloud.firestore {
         && !request.resource.data.keys().hasAny(
             ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
         && request.resource.data.inByUid == request.auth.uid
-        && request.resource.data.inServerAt == request.time;
+        && request.resource.data.inServerAt == request.time
+        && (!('inMethod' in request.resource.data)
+            || request.resource.data.inMethod in ['photo', 'code']);
 
-      // Mark out: all five out* fields must be written, nothing else may
-      // change, and only once.
+      // Mark out: the out* fields and the three amounts must be written,
+      // nothing else may change, and only once. outScore is optional (absent
+      // when marked out by employee code).
       allow update: if isSupervisor()
         && !('outAt' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
+            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore',
+             'outMethod', 'refreshments', 'dailyExpense', 'advance'])
         && request.resource.data.keys().hasAll(
-            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
+            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outMethod',
+             'refreshments', 'dailyExpense', 'advance'])
         && request.resource.data.outAt is timestamp
         && request.resource.data.outByUid == request.auth.uid
-        && request.resource.data.outServerAt == request.time;
+        && request.resource.data.outServerAt == request.time
+        && request.resource.data.outMethod in ['photo', 'code']
+        && request.resource.data.refreshments is number
+        && request.resource.data.refreshments >= 0
+        && request.resource.data.dailyExpense is number
+        && request.resource.data.dailyExpense >= 0
+        && request.resource.data.advance is number
+        && request.resource.data.advance >= 0;
 
       allow delete: if false;
     }
@@ -101,7 +155,7 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if isSupervisor()
         && request.resource.data.supervisorUid == request.auth.uid
-        && request.resource.data.action in ['in', 'out']
+        && request.resource.data.action in ['in', 'out', 'identify']
         && request.resource.data.photo is bytes
         && request.resource.data.serverAt == request.time;
       allow update, delete: if false;
