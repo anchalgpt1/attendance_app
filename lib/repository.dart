@@ -84,15 +84,6 @@ class Repository {
 
   // ------------------------------------------------------------ employees
 
-  Future<List<Employee>> fetchEmployeesForReport(String siteId) async {
-    final q = await _employees
-        .where('siteId', isEqualTo: siteId)
-        .get(const GetOptions(source: Source.server));
-    final list = q.docs.map(Employee.fromDoc).toList();
-    list.sort((a, b) => _byName(a.name, b.name));
-    return list;
-  }
-
   Stream<List<Employee>> watchAllEmployees() => _employees.snapshots().map((q) {
     final list = q.docs.map(Employee.fromDoc).toList();
     list.sort((a, b) => _byName(a.name, b.name));
@@ -224,12 +215,6 @@ class Repository {
     String fromKey,
     String toKey,
   ) => _fetchRange('siteId', siteId, fromKey, toKey);
-
-  Future<List<AttendanceDay>> fetchEmployeeAttendance(
-    String employeeId,
-    String fromKey,
-    String toKey,
-  ) => _fetchRange('employeeId', employeeId, fromKey, toKey);
 
   /// All sites, date range only.
   Future<List<AttendanceDay>> fetchAllAttendance(

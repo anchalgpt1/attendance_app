@@ -323,47 +323,5 @@ void main() {
         'e2_2026-11-15',
       });
     });
-
-    test(
-      'fetchEmployeeAttendance returns only that employee in range',
-      () async {
-        final days = await repo.fetchEmployeeAttendance(
-          'e1',
-          '2026-11-01',
-          '2026-11-30',
-        );
-        expect(days.map((d) => d.date).toSet(), {
-          '2026-11-01',
-          '2026-11-15',
-          '2026-11-20',
-          '2026-11-30',
-        });
-        expect(days.every((d) => d.employeeId == 'e1'), isTrue);
-      },
-    );
-
-    test(
-      'fetchEmployeesForReport sorts by name and parses createdAt',
-      () async {
-        final col = db.collection('ATTENDANCE_employees');
-        final made = DateTime(2026, 11, 3, 10);
-        for (final (id, name, siteId) in [
-          ('a', 'ravi', 's1'),
-          ('b', 'Asha', 's1'),
-          ('c', 'Zed', 's2'),
-        ]) {
-          await col.doc(id).set({
-            'siteId': siteId,
-            'name': name,
-            'faceEmbedding': [0.1],
-            'embeddingModel': 'm1',
-            'createdAt': Timestamp.fromDate(made),
-          });
-        }
-        final list = await repo.fetchEmployeesForReport('s1');
-        expect(list.map((e) => e.name), ['Asha', 'ravi']);
-        expect(list.first.createdAt, made);
-      },
-    );
   });
 }

@@ -1,12 +1,16 @@
 import 'package:attendance_app/models.dart';
+import 'package:attendance_app/ui/download_attendance_screen.dart';
 import 'package:attendance_app/ui/site_attendance_screen.dart';
 import 'package:attendance_app/ui/sites_screens.dart';
+import 'package:attendance_app/report/excel_saver.dart';
 import 'package:attendance_app/repository.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
+
+late FakeExcelSaver saver;
 
 const user = AppUser(uid: 'u1', name: 'Sup', role: 'supervisor');
 
@@ -143,6 +147,43 @@ void main() {
       await t.tap(find.text('Lodha Park'));
       await t.pumpAndSettle();
       expect(find.byType(SiteAttendanceScreen), findsOneWidget);
+    });
+
+    testWidgets('Download all sites opens the all-sites download', (t) async {
+      final fake = await pumpApp(t, const SitesScreen(user: manager));
+      expect(find.byTooltip('Register site'), findsNothing);
+      expect(find.byTooltip('Download all sites'), findsOneWidget);
+      final yesterday = DateTime.now().subtract(const Duration(days: 1));
+      await t.runAsync(() async {
+        await fake.collection('ATTENDANCE_attendance').doc('e1_x').set({
+          'employeeId': 'e1',
+          'employeeName': 'Ramesh',
+          'siteId': 's1',
+          'siteName': 'Lodha Park',
+          'date': dateKey(yesterday),
+          'inAt': Timestamp.fromDate(yesterday),
+        });
+      });
+      saver = FakeExcelSaver()..canSaveToDownloads = false;
+      ExcelSaver.instance = saver;
+      await t.tap(find.byTooltip('Download all sites'));
+      await t.pumpAndSettle();
+      final screen = t.widget<DownloadAttendanceScreen>(
+        find.byType(DownloadAttendanceScreen),
+      );
+      expect(screen.site, isNull);
+      expect(find.text('All sites'), findsOneWidget);
+      await t.tap(find.text('Download Excel'));
+      await t.pump();
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await t.pump();
+      await t.pump();
+      expect(find.textContaining('Could not'), findsNothing);
+      expect(find.textContaining('No attendance'), findsNothing);
+      expect(find.textContaining('Connect'), findsNothing);
+      expect(saver.shared.single.$1, startsWith('All sites attendance'));
     });
   });
 }

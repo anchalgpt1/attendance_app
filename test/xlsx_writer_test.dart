@@ -42,15 +42,8 @@ void main() {
     final a = ZipDecoder().decodeBytes(buildAttendanceXlsx([]));
     expect(_file(a, 'xl/workbook.xml'), contains('name="Attendance"'));
     final s = _file(a, 'xl/worksheets/sheet1.xml');
-    final headers = [
-      'Employee name',
-      'Date',
-      'Attendance',
-      'In time',
-      'Out time',
-    ];
     var pos = 0;
-    for (final h in headers) {
+    for (final h in attendanceHeader) {
       final i = s.indexOf('>$h</t>', pos);
       expect(i, greaterThanOrEqualTo(0), reason: h);
       pos = i;

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'download_attendance_screen.dart';
 import 'identify_worker_screen.dart';
 
 /// A site's attendance for today. Supervisors add marks from here; managers
@@ -105,6 +106,23 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
                   icon: const Icon(Icons.how_to_reg),
                   label: const Text('Add user attendance'),
                   onPressed: _addAttendance,
+                ),
+              ),
+            if (widget.user.isManager)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  icon: const Icon(Icons.download),
+                  label: const Text('Download previous days'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          DownloadAttendanceScreen(site: widget.site),
+                    ),
+                  ),
                 ),
               ),
             Expanded(child: _list()),

@@ -6,106 +6,123 @@ import 'xlsx_writer.dart';
 
 class AttendanceRow {
   const AttendanceRow({
-    required this.employeeName,
     required this.date,
-    required this.present,
+    required this.siteName,
+    required this.employeeCode,
+    required this.employeeName,
     this.inAt,
+    this.inBy = '',
+    this.inMethod = 'photo',
     this.outAt,
+    this.outBy = '',
+    this.outMethod = '',
+    this.refreshments = 0,
+    this.dailyExpense = 0,
+    this.advance = 0,
   });
 
-  final String employeeName;
   final DateTime date;
-  final bool present;
+  final String siteName;
+  final String employeeCode;
+  final String employeeName;
   final DateTime? inAt;
+  final String inBy;
+  final String inMethod;
   final DateTime? outAt;
+  final String outBy;
+
+  /// Blank when there is no out time.
+  final String outMethod;
+  final double refreshments;
+  final double dailyExpense;
+  final double advance;
 }
 
-DateTime _d(DateTime t) => DateTime(t.year, t.month, t.day);
+DateTime _parseKey(String key) {
+  final p = key.split('-').map(int.parse).toList();
+  return DateTime(p[0], p[1], p[2]);
+}
 
-/// One row per worker per day from the earlier of `max(from, registration)`
-/// and the worker's earliest record in range, to `to`; sorted by
-/// name (case-insensitive) then date.
+int _ci(String a, String b) {
+  final c = a.toLowerCase().compareTo(b.toLowerCase());
+  return c != 0 ? c : a.compareTo(b);
+}
+
+/// One row per attendance record (no rows for absent workers), sorted by
+/// date, then site name, then employee name (case-insensitive).
 List<AttendanceRow> buildAttendanceRows({
-  required List<Employee> employees,
   required List<AttendanceDay> records,
-  required DateTime from,
-  required DateTime to,
+  required Map<String, String> codesByEmployeeId,
 }) {
-  final start = _d(from);
-  final end = _d(to);
-  final byKey = <String, AttendanceDay>{
-    for (final r in records) '${r.employeeId}|${r.date}': r,
-  };
-  final sorted = [...employees]
-    ..sort((a, b) {
-      final c = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      return c != 0 ? c : a.name.compareTo(b.name);
-    });
-  final rows = <AttendanceRow>[];
-  for (final e in sorted) {
-    var first = start;
-    final created = e.createdAt;
-    if (created != null && _d(created).isAfter(first)) first = _d(created);
-    final startKey = dateKey(start);
-    final endKey = dateKey(end);
-    String? earliestKey;
-    for (final r in records) {
-      if (r.employeeId != e.id) continue;
-      if (r.date.compareTo(startKey) < 0 || r.date.compareTo(endKey) > 0) {
-        continue;
-      }
-      if (earliestKey == null || r.date.compareTo(earliestKey) < 0) {
-        earliestKey = r.date;
-      }
-    }
-    if (earliestKey != null) {
-      final p = earliestKey.split('-').map(int.parse).toList();
-      final rd = DateTime(p[0], p[1], p[2]);
-      if (rd.isBefore(first)) first = rd;
-    }
-    for (
-      var d = first;
-      !d.isAfter(end);
-      d = DateTime(d.year, d.month, d.day + 1)
-    ) {
-      final rec = byKey['${e.id}|${dateKey(d)}'];
-      final present = rec?.inAt != null;
-      rows.add(
-        AttendanceRow(
-          employeeName: e.name,
-          date: d,
-          present: present,
-          inAt: present ? rec!.inAt : null,
-          outAt: present ? rec!.outAt : null,
-        ),
-      );
-    }
-  }
+  final rows = [
+    for (final r in records)
+      AttendanceRow(
+        date: _parseKey(r.date),
+        siteName: r.siteName,
+        employeeCode: codesByEmployeeId[r.employeeId] ?? '',
+        employeeName: r.employeeName,
+        inAt: r.inAt,
+        inBy: r.inByName,
+        inMethod: r.inMethod ?? 'photo',
+        outAt: r.outAt,
+        outBy: r.outAt == null ? '' : r.outByName,
+        outMethod: r.outAt == null ? '' : r.outMethod ?? 'photo',
+        refreshments: r.refreshments,
+        dailyExpense: r.dailyExpense,
+        advance: r.advance,
+      ),
+  ];
+  rows.sort((a, b) {
+    final d = a.date.compareTo(b.date);
+    if (d != 0) return d;
+    final s = _ci(a.siteName, b.siteName);
+    return s != 0 ? s : _ci(a.employeeName, b.employeeName);
+  });
   return rows;
 }
 
 const attendanceHeader = [
-  'Employee name',
   'Date',
-  'Attendance',
+  'Site',
+  'Employee code',
+  'Employee name',
   'In time',
+  'In by',
+  'In method',
   'Out time',
+  'Out by',
+  'Out method',
+  'Refreshments',
+  'Daily expense',
+  'Advance',
 ];
 
 String _time(DateTime? t) => t == null ? '' : formatTime(t);
 
+/// 50.0 -> "50", 12.5 -> "12.5".
+String _amount(double v) =>
+    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
 Uint8List buildAttendanceXlsx(List<AttendanceRow> rows) => buildXlsx(
   sheetName: 'Attendance',
   header: attendanceHeader,
-  columnWidths: const [28, 14, 12, 12, 12],
+  columnWidths: const [14, 22, 14, 28, 12, 20, 11, 12, 20, 11, 13, 13, 11],
   rows: [
     for (final r in rows)
       [
-        r.employeeName,
         formatDayMonthYear(r.date),
-        r.present ? 'Present' : 'Absent',
+        r.siteName,
+        r.employeeCode,
+        r.employeeName,
         _time(r.inAt),
+        r.inBy,
+        r.inMethod,
         _time(r.outAt),
+        r.outBy,
+        r.outMethod,
+        _amount(r.refreshments),
+        _amount(r.dailyExpense),
+        _amount(r.advance),
       ],
   ],
 );
@@ -115,14 +132,10 @@ String _clean(String s) => s.replaceAll(RegExp(r'[\\/:*?"<>|]'), '').trim();
 String _fileDate(DateTime d) => formatDayMonthYear(d).replaceAll(' ', '-');
 
 String attendanceFileName({
-  required String siteName,
-  String? employeeName,
+  String? siteName,
   required DateTime from,
   required DateTime to,
 }) {
-  final parts = [
-    _clean(siteName),
-    if (employeeName != null) _clean(employeeName),
-  ].where((s) => s.isNotEmpty).join(' ');
+  final parts = siteName == null ? 'All sites' : _clean(siteName);
   return '$parts attendance ${_fileDate(from)} to ${_fileDate(to)}.xlsx';
 }

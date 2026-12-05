@@ -1,4 +1,5 @@
 import 'package:attendance_app/models.dart';
+import 'package:attendance_app/ui/download_attendance_screen.dart';
 import 'package:attendance_app/ui/identify_worker_screen.dart';
 import 'package:attendance_app/ui/site_attendance_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -98,6 +99,21 @@ void main() {
     await seed(t, manager);
     expect(find.text('Add user attendance'), findsNothing);
     expect(find.text('Ramesh · In 8:30 AM'), findsOneWidget);
+  });
+
+  testWidgets('manager Download previous days opens site download', (t) async {
+    await pumpApp(t, const SiteAttendanceScreen(user: manager, site: site));
+    await t.tap(find.text('Download previous days'));
+    await t.pumpAndSettle();
+    final screen = t.widget<DownloadAttendanceScreen>(
+      find.byType(DownloadAttendanceScreen),
+    );
+    expect(screen.site?.id, 's1');
+  });
+
+  testWidgets('supervisor has no Download previous days', (t) async {
+    await pumpApp(t, const SiteAttendanceScreen(user: supervisor, site: site));
+    expect(find.text('Download previous days'), findsNothing);
   });
 
   testWidgets('empty day', (t) async {

@@ -18,17 +18,16 @@ const _presetLabels = {
   RangePreset.lastMonth: 'Last month',
 };
 
-/// Downloads attendance for a whole site (or one worker) as an Excel file.
+/// Downloads attendance for one site, or for all sites when [site] is null,
+/// as an Excel file.
 class DownloadAttendanceScreen extends StatefulWidget {
   const DownloadAttendanceScreen({
     super.key,
-    required this.site,
-    this.employee,
+    this.site,
     this.now = DateTime.now,
   });
 
-  final Site site;
-  final Employee? employee;
+  final Site? site;
   final DateTime Function() now;
 
   @override
@@ -130,7 +129,6 @@ class _DownloadAttendanceScreenState extends State<DownloadAttendanceScreen> {
     final saver = ExcelSaver.instance;
     final repo = Repository.instance;
     final site = widget.site;
-    final employee = widget.employee;
     final from = _from;
     final to = _to;
 
@@ -144,22 +142,16 @@ class _DownloadAttendanceScreenState extends State<DownloadAttendanceScreen> {
       }
       final origin = _origin();
 
-      final List<Employee> employees;
       final List<AttendanceDay> records;
+      final Map<String, String> codes;
       try {
         final fromKey = dateKey(from);
         final toKey = dateKey(to);
-        if (employee == null) {
-          employees = await repo.fetchEmployeesForReport(site.id);
-          records = await repo.fetchSiteAttendance(site.id, fromKey, toKey);
-        } else {
-          employees = [employee];
-          records = await repo.fetchEmployeeAttendance(
-            employee.id,
-            fromKey,
-            toKey,
-          );
-        }
+        records = site == null
+            ? await repo.fetchAllAttendance(fromKey, toKey)
+            : await repo.fetchSiteAttendance(site.id, fromKey, toKey);
+        final employees = await repo.watchAllEmployees().first;
+        codes = {for (final e in employees) e.id: e.employeeCode};
       } catch (e) {
         debugPrint('Attendance fetch failed: $e');
         if (e is FirebaseException && e.code != 'unavailable') {
@@ -175,22 +167,15 @@ class _DownloadAttendanceScreenState extends State<DownloadAttendanceScreen> {
       final String name;
       try {
         final rows = buildAttendanceRows(
-          employees: employees,
           records: records,
-          from: from,
-          to: to,
+          codesByEmployeeId: codes,
         );
         if (rows.isEmpty) {
           snack('No attendance to download for this range');
           return;
         }
         bytes = buildAttendanceXlsx(rows);
-        name = attendanceFileName(
-          siteName: site.name,
-          employeeName: employee?.name,
-          from: from,
-          to: to,
-        );
+        name = attendanceFileName(siteName: site?.name, from: from, to: to);
       } catch (e) {
         snack('Could not download attendance: $e');
         return;
@@ -213,8 +198,7 @@ class _DownloadAttendanceScreenState extends State<DownloadAttendanceScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final subtitle =
-        '${widget.site.name} · ${widget.employee?.name ?? 'All workers'}';
+    final subtitle = widget.site?.name ?? 'All sites';
     return Scaffold(
       appBar: AppBar(title: const Text('Download attendance')),
       body: SafeArea(

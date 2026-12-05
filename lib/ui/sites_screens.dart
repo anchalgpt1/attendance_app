@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'download_attendance_screen.dart';
 import 'site_attendance_screen.dart';
 
 class SitesScreen extends StatelessWidget {
@@ -20,7 +21,17 @@ class SitesScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Sites'),
         actions: [
-          if (!user.isManager)
+          if (user.isManager)
+            IconButton(
+              tooltip: 'Download all sites',
+              icon: const Icon(Icons.download),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const DownloadAttendanceScreen(),
+                ),
+              ),
+            )
+          else
             IconButton(
               tooltip: 'Register site',
               icon: const Icon(Icons.add),
