@@ -83,3 +83,44 @@ MatchOutcome compareFaces({
   final score = cosineSimilarity(stored, probe);
   return score >= matchThreshold ? Matched(score) : NotMatched(score);
 }
+
+class FaceSearch {
+  const FaceSearch(this.employee, this.score);
+
+  /// Best-scoring worker, or null if none reached [matchThreshold].
+  final Employee? employee;
+
+  /// Best score seen; 0 if no worker was comparable.
+  final double score;
+}
+
+/// 1:N search. Skips workers whose model or embedding length is incompatible.
+FaceSearch searchFaces({
+  required List<Employee> employees,
+  required List<double> probe,
+  required String modelId,
+}) {
+  Employee? best;
+  double? bestScore;
+  for (final employee in employees) {
+    final outcome = compareFaces(
+      employee: employee,
+      probe: probe,
+      modelId: modelId,
+    );
+    final score = switch (outcome) {
+      Matched(:final score) => score,
+      NotMatched(:final score) => score,
+      IncompatibleModel() => null,
+    };
+    if (score == null) continue;
+    if (bestScore == null || score > bestScore) {
+      bestScore = score;
+      best = employee;
+    }
+  }
+  if (best == null || bestScore! < matchThreshold) {
+    return FaceSearch(null, bestScore ?? 0);
+  }
+  return FaceSearch(best, bestScore);
+}

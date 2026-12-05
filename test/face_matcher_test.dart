@@ -49,4 +49,41 @@ void main() {
       isA<IncompatibleModel>(),
     );
   });
+
+  group('searchFaces', () {
+    Employee e(String id, List<double> v, {String model = 'm1'}) =>
+        Employee(id: id, name: id, faceEmbedding: v, embeddingModel: model);
+    final three = [
+      e('1', [1, 0]),
+      e('2', [0, 1]),
+      e('3', [0.9, 0.1]),
+    ];
+
+    test('returns best match', () {
+      final r = searchFaces(employees: three, probe: [1, 0], modelId: 'm1');
+      expect(r.employee?.id, '1');
+      expect(r.score, closeTo(1.0, 1e-9));
+    });
+
+    test('null when below threshold', () {
+      final r = searchFaces(employees: three, probe: [-1, 0], modelId: 'm1');
+      expect(r.employee, isNull);
+    });
+
+    test('skips other model', () {
+      final r = searchFaces(
+        employees: [e('old', [1, 0], model: 'old')],
+        probe: [1, 0],
+        modelId: 'm1',
+      );
+      expect(r.employee, isNull);
+      expect(r.score, 0);
+    });
+
+    test('empty list', () {
+      final r = searchFaces(employees: [], probe: [1, 0], modelId: 'm1');
+      expect(r.employee, isNull);
+      expect(r.score, 0);
+    });
+  });
 }
