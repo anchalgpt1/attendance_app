@@ -55,21 +55,27 @@ class Site {
   }
 }
 
+/// Canonical form of an employee code: no whitespace, upper case.
+String normalizeCode(String raw) =>
+    raw.replaceAll(RegExp(r'\s+'), '').toUpperCase();
+
 class Employee {
   const Employee({
     required this.id,
-    required this.siteId,
     required this.name,
     required this.faceEmbedding,
     required this.embeddingModel,
+    this.employeeCode = '',
     this.createdAt,
   });
 
   final String id;
-  final String siteId;
   final String name;
   final List<double> faceEmbedding;
   final String embeddingModel;
+
+  /// Normalized unique code; empty for legacy docs without one.
+  final String employeeCode;
 
   /// When the worker was registered; null for legacy docs without it.
   final DateTime? createdAt;
@@ -78,16 +84,36 @@ class Employee {
     final m = d.data() ?? const {};
     return Employee(
       id: d.id,
-      siteId: m['siteId'] as String? ?? '',
       name: m['name'] as String? ?? '',
       faceEmbedding: [
         for (final v in (m['faceEmbedding'] as List<dynamic>? ?? const []))
           (v as num).toDouble(),
       ],
       embeddingModel: m['embeddingModel'] as String? ?? '',
+      employeeCode: m['employeeCode'] as String? ?? '',
       createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
     );
   }
+}
+
+enum MarkMethod {
+  photo,
+  code;
+
+  String get value => name;
+}
+
+/// Money entered when marking out.
+class Amounts {
+  const Amounts({
+    this.refreshments = 0,
+    this.dailyExpense = 0,
+    this.advance = 0,
+  });
+
+  final double refreshments;
+  final double dailyExpense;
+  final double advance;
 }
 
 /// One worker's attendance for one day.
@@ -98,6 +124,16 @@ class AttendanceDay {
     required this.date,
     this.inAt,
     this.outAt,
+    this.employeeName = '',
+    this.siteId = '',
+    this.siteName = '',
+    this.inByName = '',
+    this.outByName = '',
+    this.inMethod,
+    this.outMethod,
+    this.refreshments = 0,
+    this.dailyExpense = 0,
+    this.advance = 0,
   });
 
   final String id;
@@ -107,6 +143,18 @@ class AttendanceDay {
   final String date;
   final DateTime? inAt;
   final DateTime? outAt;
+  final String employeeName;
+  final String siteId;
+  final String siteName;
+  final String inByName;
+  final String outByName;
+
+  /// `'photo'` or `'code'`; null on older records, which readers treat as photo.
+  final String? inMethod;
+  final String? outMethod;
+  final double refreshments;
+  final double dailyExpense;
+  final double advance;
 
   factory AttendanceDay.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
@@ -116,6 +164,16 @@ class AttendanceDay {
       date: m['date'] as String? ?? '',
       inAt: (m['inAt'] as Timestamp?)?.toDate(),
       outAt: (m['outAt'] as Timestamp?)?.toDate(),
+      employeeName: m['employeeName'] as String? ?? '',
+      siteId: m['siteId'] as String? ?? '',
+      siteName: m['siteName'] as String? ?? '',
+      inByName: m['inByName'] as String? ?? '',
+      outByName: m['outByName'] as String? ?? '',
+      inMethod: m['inMethod'] as String?,
+      outMethod: m['outMethod'] as String?,
+      refreshments: (m['refreshments'] as num?)?.toDouble() ?? 0,
+      dailyExpense: (m['dailyExpense'] as num?)?.toDouble() ?? 0,
+      advance: (m['advance'] as num?)?.toDouble() ?? 0,
     );
   }
 }

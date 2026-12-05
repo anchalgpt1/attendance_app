@@ -224,7 +224,6 @@ void main() {
       t,
       employee: const Employee(
         id: 'e1',
-        siteId: 's1',
         name: 'Ramesh',
         faceEmbedding: [],
         embeddingModel: 'm',

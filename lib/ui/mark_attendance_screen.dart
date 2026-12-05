@@ -223,6 +223,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
         site: widget.site,
         employee: widget.employee,
         at: now,
+        method: MarkMethod.photo,
         score: match.score,
       );
     } else {
@@ -231,7 +232,9 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
         site: widget.site,
         employee: widget.employee,
         at: now,
+        method: MarkMethod.photo,
         score: match.score,
+        amounts: const Amounts(),
       );
     }
     write.catchError((Object e) {

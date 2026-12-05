@@ -15,7 +15,6 @@ const site = Site(
 );
 const worker = Employee(
   id: 'e1',
-  siteId: 's1',
   name: 'Ravi',
   faceEmbedding: [0.1, 0.2],
   embeddingModel: 'm1',
@@ -75,6 +74,7 @@ void main() {
       site: site,
       employee: worker,
       at: DateTime(2026, 11, 29, 9, 42),
+      method: MarkMethod.photo,
       score: 0.9,
     );
     final d = await db
@@ -90,7 +90,9 @@ void main() {
       site: site,
       employee: worker,
       at: DateTime(2026, 11, 29, 18, 5),
+      method: MarkMethod.photo,
       score: 0.8,
+      amounts: const Amounts(),
     );
     final day = await repo.watchAttendance('e1', '2026-11-29').first;
     expect(day!.inAt, DateTime(2026, 11, 29, 9, 42));
@@ -138,6 +140,172 @@ void main() {
     expect(d['quotationNumber'], 'Q-1');
     expect(d['threshold'], 0.6);
     expect((d['photo'] as Blob).bytes, photo);
+  });
+
+  group('register flow', () {
+    final photo = Uint8List.fromList([1, 2, 3]);
+
+    Future<String> register({String code = ' cc 12 '}) async {
+      final r = repo.registerEmployee(
+        by: me,
+        name: 'Ravi',
+        code: code,
+        embedding: [0.5],
+        embeddingModel: 'm1',
+        photo: photo,
+      );
+      await r.saved;
+      return r.id;
+    }
+
+    test('registerEmployee writes employee, code and photo docs', () async {
+      final id = await register();
+      final emp = await db.collection('ATTENDANCE_employees').doc(id).get();
+      expect(emp['employeeCode'], 'CC12');
+      expect(emp.data()!.containsKey('siteId'), isFalse);
+      final c = await db
+          .collection('ATTENDANCE_employeeCodes')
+          .doc('CC12')
+          .get();
+      expect(c['employeeId'], id);
+      expect(await repo.getEmployeePhoto(id), photo);
+    });
+
+    test('findEmployeeByCode', () async {
+      final id = await register();
+      expect((await repo.findEmployeeByCode('cc12'))!.id, id);
+      expect(await repo.findEmployeeByCode('XX'), isNull);
+    });
+
+    test('updateEmployee moves the code and stales the old one', () async {
+      final id = await register();
+      final existing = (await repo.findEmployeeByCode('CC12'))!;
+      await repo.updateEmployee(
+        by: me,
+        existing: existing,
+        name: 'Ravi K',
+        code: 'cc99',
+        embedding: [0.9],
+        embeddingModel: 'm2',
+        photo: Uint8List.fromList([7]),
+      );
+      final e = await repo.findEmployeeByCode('CC99');
+      expect(e!.id, id);
+      expect(e.name, 'Ravi K');
+      expect(e.faceEmbedding, [0.9]);
+      expect(await repo.findEmployeeByCode('CC12'), isNull);
+      expect(await repo.getEmployeePhoto(id), Uint8List.fromList([7]));
+    });
+
+    test('watchAllEmployees sorts by name', () async {
+      await register();
+      repo.registerEmployee(
+        by: me,
+        name: 'asha',
+        code: 'A1',
+        embedding: [0.1],
+        embeddingModel: 'm1',
+        photo: photo,
+      );
+      await Future<void>.delayed(Duration.zero);
+      final list = await repo.watchAllEmployees().first;
+      expect(list.map((e) => e.name), ['asha', 'Ravi']);
+    });
+  });
+
+  test('markIn by code omits inScore', () async {
+    await repo.markIn(
+      by: me,
+      site: site,
+      employee: worker,
+      at: DateTime(2026, 11, 29, 9),
+      method: MarkMethod.code,
+    );
+    final d = await db
+        .collection('ATTENDANCE_attendance')
+        .doc('e1_2026-11-29')
+        .get();
+    expect(d['inMethod'], 'code');
+    expect(d.data()!.containsKey('inScore'), isFalse);
+  });
+
+  test('markOut writes method and amounts', () async {
+    await repo.markIn(
+      by: me,
+      site: site,
+      employee: worker,
+      at: DateTime(2026, 11, 29, 9),
+      method: MarkMethod.photo,
+      score: 0.9,
+    );
+    await repo.markOut(
+      by: me,
+      site: site,
+      employee: worker,
+      at: DateTime(2026, 11, 29, 18),
+      method: MarkMethod.photo,
+      score: 0.8,
+      amounts: const Amounts(refreshments: 50, advance: 200),
+    );
+    final d = await db
+        .collection('ATTENDANCE_attendance')
+        .doc('e1_2026-11-29')
+        .get();
+    expect(d['refreshments'], 50.0);
+    expect(d['dailyExpense'], 0.0);
+    expect(d['advance'], 200.0);
+    expect(d['outMethod'], 'photo');
+    final day = await repo.watchAttendance('e1', '2026-11-29').first;
+    expect(day!.advance, 200.0);
+    expect(day.inMethod, 'photo');
+  });
+
+  test('fromDoc defaults for legacy records', () async {
+    await db.collection('ATTENDANCE_attendance').doc('x_2026-11-29').set({
+      'employeeId': 'x',
+      'date': '2026-11-29',
+    });
+    final d = await repo.watchAttendance('x', '2026-11-29').first;
+    expect(d!.inMethod, isNull);
+    expect(d.outMethod, isNull);
+    expect(d.refreshments, 0);
+    expect(d.dailyExpense, 0);
+    expect(d.advance, 0);
+    expect(d.siteName, '');
+  });
+
+  test('recordIdentifyMismatch with no employee', () async {
+    await repo.recordIdentifyMismatch(
+      by: me,
+      site: site,
+      reason: 'noMatch',
+      score: 0.2,
+      photo: Uint8List.fromList([1]),
+      at: DateTime(2026, 11, 29, 9),
+    );
+    final q = await db.collection('ATTENDANCE_photoMismatches').get();
+    final d = q.docs.single.data();
+    expect(d['action'], 'identify');
+    expect(d['reason'], 'noMatch');
+    expect(d['employeeId'], '');
+    expect(d['siteId'], 's1');
+  });
+
+  test('fetchAllAttendance spans sites within range', () async {
+    final col = db.collection('ATTENDANCE_attendance');
+    for (final (e, s, date) in [
+      ('a', 's1', '2026-11-10'),
+      ('b', 's2', '2026-11-12'),
+      ('c', 's1', '2026-12-01'),
+    ]) {
+      await col.doc('${e}_$date').set({
+        'employeeId': e,
+        'siteId': s,
+        'date': date,
+      });
+    }
+    final days = await repo.fetchAllAttendance('2026-11-01', '2026-11-30');
+    expect(days.map((d) => d.employeeId).toSet(), {'a', 'b'});
   });
 
   group('range fetches', () {

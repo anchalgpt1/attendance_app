@@ -24,7 +24,6 @@ const site = Site(
 
 Employee employee({String model = 'fake-v1'}) => Employee(
   id: 'e1',
-  siteId: 's1',
   name: 'Ramesh',
   faceEmbedding: const [1.0, 0.0],
   embeddingModel: model,
@@ -60,7 +59,8 @@ class SpyRepository extends Repository {
     required Site site,
     required Employee employee,
     required DateTime at,
-    required double score,
+    required MarkMethod method,
+    double? score,
   }) {
     markIns++;
     return super.markIn(
@@ -68,6 +68,7 @@ class SpyRepository extends Repository {
       site: site,
       employee: employee,
       at: at,
+      method: method,
       score: score,
     );
   }
@@ -78,7 +79,9 @@ class SpyRepository extends Repository {
     required Site site,
     required Employee employee,
     required DateTime at,
-    required double score,
+    required MarkMethod method,
+    double? score,
+    required Amounts amounts,
   }) {
     markOuts++;
     return super.markOut(
@@ -86,7 +89,9 @@ class SpyRepository extends Repository {
       site: site,
       employee: employee,
       at: at,
+      method: method,
       score: score,
+      amounts: amounts,
     );
   }
 }

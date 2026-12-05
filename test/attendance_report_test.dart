@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 Employee emp(String id, String name, [DateTime? createdAt]) => Employee(
   id: id,
-  siteId: 's',
   name: name,
   faceEmbedding: const [],
   embeddingModel: 'm',

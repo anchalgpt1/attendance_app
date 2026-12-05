@@ -13,6 +13,11 @@ AttendanceDay day({DateTime? inAt, DateTime? outAt}) => AttendanceDay(
 DateTime t(int h, int m) => DateTime(2026, 11, 29, h, m);
 
 void main() {
+  test('normalizeCode trims, removes spaces and uppercases', () {
+    expect(normalizeCode(' cc 12 '), 'CC12');
+    expect(normalizeCode('Ab-3'), 'AB-3');
+  });
+
   test('nextAction', () {
     expect(nextAction(null), AttendanceAction.markIn);
     expect(nextAction(day(inAt: t(9, 42))), AttendanceAction.markOut);

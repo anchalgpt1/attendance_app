@@ -33,6 +33,7 @@ class Repository {
   CollectionReference<Map<String, dynamic>> get _employees => _col('employees');
   CollectionReference<Map<String, dynamic>> get _photos =>
       _col('employeePhotos');
+  CollectionReference<Map<String, dynamic>> get _codes => _col('employeeCodes');
   CollectionReference<Map<String, dynamic>> get _attendance =>
       _col('attendance');
   CollectionReference<Map<String, dynamic>> get _mismatches =>
@@ -126,6 +127,92 @@ class Repository {
     return (id: ref.id, saved: batch.commit());
   }
 
+  Stream<List<Employee>> watchAllEmployees() => _employees.snapshots().map((q) {
+    final list = q.docs.map(Employee.fromDoc).toList();
+    list.sort((a, b) => _byName(a.name, b.name));
+    return list;
+  });
+
+  /// Looks up `employeeCodes/{code}` then the employee. Null when either is
+  /// missing or the employee's code has since changed (stale code doc).
+  Future<Employee?> findEmployeeByCode(
+    String code, {
+    bool serverOnly = false,
+  }) async {
+    final key = normalizeCode(code);
+    if (key.isEmpty) return null;
+    final opts = serverOnly ? const GetOptions(source: Source.server) : null;
+    final c = await _codes.doc(key).get(opts);
+    final id = c.data()?['employeeId'] as String?;
+    if (id == null) return null;
+    final e = await _employees.doc(id).get(opts);
+    if (!e.exists) return null;
+    final emp = Employee.fromDoc(e);
+    return emp.employeeCode == key ? emp : null;
+  }
+
+  /// Registers a worker (no site) with a unique code. Returns the new id
+  /// immediately; [saved] is the un-awaited batch commit.
+  ({String id, Future<void> saved}) registerEmployee({
+    required AppUser by,
+    required String name,
+    required String code,
+    required List<double> embedding,
+    required String embeddingModel,
+    required Uint8List photo,
+  }) {
+    final key = normalizeCode(code);
+    final ref = _employees.doc();
+    final batch = _db.batch();
+    batch.set(ref, {
+      'name': name,
+      'employeeCode': key,
+      'faceEmbedding': embedding,
+      'embeddingModel': embeddingModel,
+      'consentGiven': true,
+      'consentAt': FieldValue.serverTimestamp(),
+      'createdByUid': by.uid,
+      'createdByName': by.name,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_photos.doc(ref.id), {'photo': Blob(photo)});
+    batch.set(_codes.doc(key), {
+      'employeeId': ref.id,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return (id: ref.id, saved: batch.commit());
+  }
+
+  Future<void> updateEmployee({
+    required AppUser by,
+    required Employee existing,
+    required String name,
+    required String code,
+    required List<double> embedding,
+    required String embeddingModel,
+    required Uint8List photo,
+  }) {
+    final key = normalizeCode(code);
+    final batch = _db.batch();
+    batch.update(_employees.doc(existing.id), {
+      'name': name,
+      'employeeCode': key,
+      'faceEmbedding': embedding,
+      'embeddingModel': embeddingModel,
+      'updatedByUid': by.uid,
+      'updatedByName': by.name,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_photos.doc(existing.id), {'photo': Blob(photo)});
+    if (key != existing.employeeCode) {
+      batch.set(_codes.doc(key), {
+        'employeeId': existing.id,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    return batch.commit();
+  }
+
   Future<Uint8List?> getEmployeePhoto(String employeeId) async {
     final d = await _photos.doc(employeeId).get();
     return (d.data()?['photo'] as Blob?)?.bytes;
@@ -167,6 +254,18 @@ class Repository {
     String toKey,
   ) => _fetchRange('employeeId', employeeId, fromKey, toKey);
 
+  /// All sites, date range only.
+  Future<List<AttendanceDay>> fetchAllAttendance(
+    String fromKey,
+    String toKey,
+  ) async {
+    final q = await _attendance
+        .where('date', isGreaterThanOrEqualTo: fromKey)
+        .where('date', isLessThanOrEqualTo: toKey)
+        .get(const GetOptions(source: Source.server));
+    return q.docs.map(AttendanceDay.fromDoc).toList();
+  }
+
   Future<List<AttendanceDay>> _fetchRange(
     String field,
     String value,
@@ -186,7 +285,8 @@ class Repository {
     required Site site,
     required Employee employee,
     required DateTime at,
-    required double score,
+    required MarkMethod method,
+    double? score,
   }) {
     final date = dateKey(at);
     return _attendance.doc(attendanceId(employee.id, date)).set({
@@ -199,7 +299,8 @@ class Repository {
       'inServerAt': FieldValue.serverTimestamp(),
       'inByUid': by.uid,
       'inByName': by.name,
-      'inScore': score,
+      'inMethod': method.value,
+      'inScore': ?score,
     });
   }
 
@@ -208,13 +309,19 @@ class Repository {
     required Site site,
     required Employee employee,
     required DateTime at,
-    required double score,
+    required MarkMethod method,
+    double? score,
+    required Amounts amounts,
   }) => _attendance.doc(attendanceId(employee.id, dateKey(at))).update({
     'outAt': Timestamp.fromDate(at),
     'outServerAt': FieldValue.serverTimestamp(),
     'outByUid': by.uid,
     'outByName': by.name,
-    'outScore': score,
+    'outMethod': method.value,
+    'outScore': ?score,
+    'refreshments': amounts.refreshments,
+    'dailyExpense': amounts.dailyExpense,
+    'advance': amounts.advance,
   });
 
   // ----------------------------------------------------------- mismatches
@@ -241,6 +348,32 @@ class Repository {
     'serverAt': FieldValue.serverTimestamp(),
     'score': score,
     'threshold': threshold,
+    'photo': Blob(photo),
+  });
+
+  /// Audit of a find-by-photo attempt that matched nobody or was rejected.
+  /// [reason] is `'noMatch'` or `'rejected'`.
+  Future<void> recordIdentifyMismatch({
+    required AppUser by,
+    required Site site,
+    required String reason,
+    Employee? employee,
+    required double score,
+    required Uint8List photo,
+    required DateTime at,
+  }) => _mismatches.add({
+    'action': 'identify',
+    'reason': reason,
+    'employeeId': employee?.id ?? '',
+    'employeeName': employee?.name ?? '',
+    'siteId': site.id,
+    'siteName': site.name,
+    'quotationNumber': site.quotationNumber,
+    'supervisorUid': by.uid,
+    'supervisorName': by.name,
+    'attemptedAt': Timestamp.fromDate(at),
+    'serverAt': FieldValue.serverTimestamp(),
+    'score': score,
     'photo': Blob(photo),
   });
 }

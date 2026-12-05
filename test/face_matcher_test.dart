@@ -3,13 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:attendance_app/face/face_matcher.dart';
 import 'package:attendance_app/models.dart';
 
-Employee emp(List<double> e, {String model = 'm1'}) => Employee(
-  id: 'e1',
-  siteId: 's1',
-  name: 'A',
-  faceEmbedding: e,
-  embeddingModel: model,
-);
+Employee emp(List<double> e, {String model = 'm1'}) =>
+    Employee(id: 'e1', name: 'A', faceEmbedding: e, embeddingModel: model);
 
 void main() {
   test('cosineSimilarity basics', () {
