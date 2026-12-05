@@ -30,6 +30,19 @@ service cloud.firestore {
     // After the batch, ATTENDANCE_employeeCodes/{code} must point at this
     // employee. A code doc can only be created (never updated), so a code
     // already taken by someone else makes the whole batch fail.
+    // After the batch, the employee doc for [employeeId] has [code] as its
+    // code: a code doc can only be written by a batch that also writes it.
+    function employeeHasCodeAfter(employeeId, code) {
+      return getAfter(/databases/$(database)/documents/ATTENDANCE_employees/$(employeeId)).data.employeeCode == code;
+    }
+
+    // The employee doc was created or updated in this same batch/write.
+    function employeeWrittenNow(employeeId) {
+      let e = getAfter(/databases/$(database)/documents/ATTENDANCE_employees/$(employeeId)).data;
+      return e.createdAt == request.time
+        || ('updatedAt' in e && e.updatedAt == request.time);
+    }
+
     function codeOwnedAfter(employeeId, code) {
       return existsAfter(/databases/$(database)/documents/ATTENDANCE_employeeCodes/$(code))
         && getAfter(/databases/$(database)/documents/ATTENDANCE_employeeCodes/$(code)).data.employeeId == employeeId;
@@ -91,14 +104,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ATTENDANCE_employeeCodes/{code}: code -> employeeId lookup. Create-only,
-    // which is what makes a code unique: a second claim is an update, denied.
+    // ATTENDANCE_employeeCodes/{code}: code -> employeeId lookup. A code is
+    // unique because only its current owner may ever rewrite it.
     match /ATTENDANCE_employeeCodes/{code} {
       allow read: if signedIn();
       allow create: if canRegister()
         && isNonEmptyString(request.resource.data.employeeId)
-        && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+        && request.resource.data.createdAt == request.time
+        && employeeHasCodeAfter(request.resource.data.employeeId, code);
+      // A worker may re-claim a code they already own (returning to an old
+      // code); another worker's code can never be taken.
+      allow update: if canRegister()
+        && request.resource.data.employeeId == resource.data.employeeId
+        && request.resource.data.createdAt == request.time
+        && employeeHasCodeAfter(request.resource.data.employeeId, code);
+      allow delete: if false;
     }
 
     // ATTENDANCE_employeePhotos/{employeeId}: the reference photo (JPEG bytes).
@@ -106,7 +126,8 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create, update: if canRegister()
         && request.resource.data.photo is bytes
-        && request.resource.data.photo.size() < 300000;
+        && request.resource.data.photo.size() < 300000
+        && employeeWrittenNow(employeeId);
       allow delete: if false;
     }
 
@@ -119,7 +140,8 @@ service cloud.firestore {
       allow create: if isSupervisor()
         && attendanceId == request.resource.data.employeeId + '_' + request.resource.data.date
         && !request.resource.data.keys().hasAny(
-            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore'])
+            ['outAt', 'outServerAt', 'outByUid', 'outByName', 'outScore',
+             'outMethod', 'refreshments', 'dailyExpense', 'advance'])
         && request.resource.data.inByUid == request.auth.uid
         && request.resource.data.inServerAt == request.time
         && (!('inMethod' in request.resource.data)
