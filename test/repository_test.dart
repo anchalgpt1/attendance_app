@@ -97,27 +97,6 @@ void main() {
     expect(m.keys, ['a']);
   });
 
-  test('recordMismatch writes the audit doc', () async {
-    final photo = Uint8List.fromList([9, 8, 7]);
-    await repo.recordMismatch(
-      action: AttendanceAction.markOut,
-      by: me,
-      site: site,
-      employee: worker,
-      at: DateTime(2026, 11, 29, 18),
-      score: 0.3,
-      threshold: 0.6,
-      photo: photo,
-    );
-    final q = await db.collection('ATTENDANCE_photoMismatches').get();
-    final d = q.docs.single.data();
-    expect(d['action'], 'out');
-    expect(d['supervisorName'], 'Sam');
-    expect(d['quotationNumber'], 'Q-1');
-    expect(d['threshold'], 0.6);
-    expect((d['photo'] as Blob).bytes, photo);
-  });
-
   group('register flow', () {
     final photo = Uint8List.fromList([1, 2, 3]);
 

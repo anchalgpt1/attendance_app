@@ -84,13 +84,6 @@ class Repository {
 
   // ------------------------------------------------------------ employees
 
-  Stream<List<Employee>> watchEmployees(String siteId) =>
-      _employees.where('siteId', isEqualTo: siteId).snapshots().map((q) {
-        final list = q.docs.map(Employee.fromDoc).toList();
-        list.sort((a, b) => _byName(a.name, b.name));
-        return list;
-      });
-
   Future<List<Employee>> fetchEmployeesForReport(String siteId) async {
     final q = await _employees
         .where('siteId', isEqualTo: siteId)
@@ -309,31 +302,6 @@ class Repository {
   });
 
   // ----------------------------------------------------------- mismatches
-
-  Future<void> recordMismatch({
-    required AttendanceAction action,
-    required AppUser by,
-    required Site site,
-    required Employee employee,
-    required DateTime at,
-    required double score,
-    required double threshold,
-    required Uint8List photo,
-  }) => _mismatches.add({
-    'action': action == AttendanceAction.markIn ? 'in' : 'out',
-    'employeeId': employee.id,
-    'employeeName': employee.name,
-    'siteId': site.id,
-    'siteName': site.name,
-    'quotationNumber': site.quotationNumber,
-    'supervisorUid': by.uid,
-    'supervisorName': by.name,
-    'attemptedAt': Timestamp.fromDate(at),
-    'serverAt': FieldValue.serverTimestamp(),
-    'score': score,
-    'threshold': threshold,
-    'photo': Blob(photo),
-  });
 
   /// Audit of a find-by-photo attempt that matched nobody or was rejected.
   /// [reason] is `'noMatch'` or `'rejected'`.

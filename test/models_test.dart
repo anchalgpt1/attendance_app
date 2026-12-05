@@ -49,30 +49,14 @@ void main() {
     expect(const AppUser(uid: 'u', name: 'n', role: 'x').isManager, false);
   });
 
-  test('managerStatus', () {
-    expect(managerStatus(null), 'Absent');
-    expect(
-      managerStatus(
-        AttendanceDay(
-          id: 'a',
-          employeeId: 'e',
-          date: 'd',
-          inAt: DateTime(2026, 1, 1, 9, 42),
-        ),
-      ),
-      'Present · In 9:42 AM',
-    );
-    expect(
-      managerStatus(
-        AttendanceDay(
-          id: 'a',
-          employeeId: 'e',
-          date: 'd',
-          inAt: DateTime(2026, 1, 1, 9, 42),
-          outAt: DateTime(2026, 1, 1, 18, 5),
-        ),
-      ),
-      'Present · In 9:42 AM · Out 6:05 PM',
-    );
+  test('parseAmount: blank is 0, up to 2 decimals, never negative', () {
+    expect(parseAmount(''), 0);
+    expect(parseAmount('  '), 0);
+    expect(parseAmount('50'), 50);
+    expect(parseAmount(' 12.5 '), 12.5);
+    expect(parseAmount('0.25'), 0.25);
+    for (final bad in ['abc', '-5', '1.234', '1.', '.5', '1e3', '1,000']) {
+      expect(parseAmount(bad), isNull, reason: bad);
+    }
   });
 }

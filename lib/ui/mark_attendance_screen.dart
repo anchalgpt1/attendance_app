@@ -3,37 +3,54 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../face/face_matcher.dart';
 import '../models.dart';
-import '../photo.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'site_attendance_screen.dart';
 
-/// A successful face match, valid only for the [action] it was taken for.
-class _Match {
-  const _Match({required this.action, required this.score, required this.at});
-  final AttendanceAction action;
+/// The photo that identified the worker; it is also the match for marking.
+class PhotoMatch {
+  const PhotoMatch({
+    required this.score,
+    required this.at,
+    required this.photo,
+  });
+
   final double score;
 
-  /// Device time when the photo matched; also used for [matchLifetime].
+  /// Clock time when the photo matched; used for [matchLifetime].
   final DateTime at;
+
+  /// The prepared identifying photo, kept for the mismatch audit.
+  final Uint8List photo;
 }
 
 /// How long a face match may be used before a new photo is needed.
 const Duration matchLifetime = Duration(minutes: 2);
 
+/// Confirms the identified worker and marks them in or out.
+///
+/// After marking, pops back to the site screen. Pops `true` when the
+/// supervisor taps "Not the correct user"; pops nothing when the photo match
+/// expired or a new day started.
 class MarkAttendanceScreen extends StatefulWidget {
   const MarkAttendanceScreen({
     super.key,
     required this.user,
     required this.site,
     required this.employee,
+    required this.method,
+    this.match,
     this.now = DateTime.now,
   });
 
   final AppUser user;
   final Site site;
   final Employee employee;
+  final MarkMethod method;
+
+  /// Set when [method] is [MarkMethod.photo].
+  final PhotoMatch? match;
 
   /// Clock used for match expiry; tests inject a fake one.
   final DateTime Function() now;
@@ -49,13 +66,20 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
   AttendanceDay? _day;
   bool _loaded = false;
   bool _loadFailed = false;
-  _Match? _match;
-  String? _error;
-  bool _analysing = false;
+  late PhotoMatch? _match = widget.match;
+
+  /// Set once the screen has written or is leaving, so a second tap does
+  /// nothing.
+  bool _done = false;
+
+  late final String _dayKey;
+
+  final _refreshments = TextEditingController();
+  final _dailyExpense = TextEditingController();
+  final _advance = TextEditingController();
+  final _amountErrors = <TextEditingController>{};
 
   AttendanceAction get _action => nextAction(_day);
-
-  late String _dayKey;
 
   @override
   void initState() {
@@ -65,11 +89,6 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
         .getEmployeePhoto(widget.employee.id)
         .catchError((Object _) => null);
     _dayKey = dateKey(DateTime.now());
-    _subscribe();
-  }
-
-  void _subscribe() {
-    _sub?.cancel();
     _sub = Repository.instance
         .watchAttendance(widget.employee.id, _dayKey)
         .listen(
@@ -79,9 +98,6 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
               _day = day;
               _loaded = true;
               _loadFailed = false;
-              if (_match != null && _match!.action != _action) {
-                _match = null;
-              }
             });
           },
           onError: (Object e) {
@@ -90,7 +106,6 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
             setState(() {
               _loaded = true;
               _loadFailed = true;
-              _match = null;
             });
             showSnack(context, 'Could not load attendance: $e');
           },
@@ -100,10 +115,9 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // A match must not survive the phone being put away.
-    if ((state == AppLifecycleState.paused ||
-            state == AppLifecycleState.hidden) &&
-        _match != null) {
-      setState(() => _match = null);
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _match = null;
     }
   }
 
@@ -111,142 +125,130 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
+    _refreshments.dispose();
+    _dailyExpense.dispose();
+    _advance.dispose();
     super.dispose();
   }
 
-  Future<void> _takePhoto() async {
-    final action = _action;
-    if (action == AttendanceAction.complete || _analysing) return;
-    _Match? match;
-    String? error;
+  /// Shows [message] and returns to the identify screen.
+  void _leave(String message) {
+    _done = true;
+    showSnack(context, message);
+    Navigator.of(context).maybePop();
+  }
+
+  /// Null (with errors shown) if any box is invalid.
+  Amounts? _readAmounts() {
+    final values = {
+      for (final c in [_refreshments, _dailyExpense, _advance])
+        c: parseAmount(c.text),
+    };
+    final invalid = {
+      for (final e in values.entries)
+        if (e.value == null) e.key,
+    };
     setState(() {
-      _analysing = true;
-      _error = null;
-      _match = null;
+      _amountErrors
+        ..clear()
+        ..addAll(invalid);
     });
-    try {
-      final raw = await Camera.instance.takePhoto();
-      if (raw == null) {
-        if (mounted) setState(() => _analysing = false);
-        return;
-      }
-      if (!mounted) return;
-      final prepared = await preparePhoto(raw);
-      final result = await FaceMatcher.instance.analyze(prepared);
-      switch (result) {
-        case NoFace():
-          error = 'No face found';
-        case MultipleFaces():
-          error = 'More than one face';
-        case FaceFound(embedding: final probe):
-          final outcome = compareFaces(
-            employee: widget.employee,
-            probe: probe,
-            modelId: FaceMatcher.instance.modelId,
-          );
-          switch (outcome) {
-            case Matched(score: final score):
-              _logScore(score);
-              match = _Match(action: action, score: score, at: widget.now());
-            case NotMatched(score: final score):
-              _logScore(score);
-              error = 'User photo does not match';
-              _recordMismatch(action, score, prepared);
-            case IncompatibleModel():
-              error = "This worker's photo needs to be registered again";
-          }
-      }
-    } catch (_) {
-      error = 'Could not read photo, please retake';
+    if (invalid.isNotEmpty) return null;
+    return Amounts(
+      refreshments: values[_refreshments]!,
+      dailyExpense: values[_dailyExpense]!,
+      advance: values[_advance]!,
+    );
+  }
+
+  void _commit() {
+    final action = _action;
+    if (_done || _loadFailed || action == AttendanceAction.complete) return;
+    final match = _match;
+    if (widget.method == MarkMethod.photo &&
+        (match == null || widget.now().difference(match.at) > matchLifetime)) {
+      _leave('Photo expired, please take a new photo');
+      return;
     }
-    if (!mounted) return;
-    setState(() {
-      _analysing = false;
-      // The streamed action may have changed while analysing.
-      _match = (match != null && match.action == _action) ? match : null;
-      _error = error;
+    if (dateKey(DateTime.now()) != _dayKey) {
+      // Midnight passed since this screen opened: today's record is unknown.
+      _leave('New day started');
+      return;
+    }
+    Amounts? amounts;
+    if (action == AttendanceAction.markOut) {
+      amounts = _readAmounts();
+      if (amounts == null) return;
+    }
+    _done = true;
+    final score = widget.method == MarkMethod.photo ? match!.score : null;
+    if (score != null) _logScore(score);
+    final repo = Repository.instance;
+    final now = DateTime.now();
+    final write = amounts == null
+        ? repo.markIn(
+            by: widget.user,
+            site: widget.site,
+            employee: widget.employee,
+            at: now,
+            method: widget.method,
+            score: score,
+          )
+        : repo.markOut(
+            by: widget.user,
+            site: widget.site,
+            employee: widget.employee,
+            at: now,
+            method: widget.method,
+            score: score,
+            amounts: amounts,
+          );
+    _catchWriteError(write);
+    SiteAttendanceScreen.popTo(context);
+  }
+
+  void _reject() {
+    final match = widget.match;
+    if (_done || match == null) return;
+    _done = true;
+    _catchWriteError(
+      Repository.instance.recordIdentifyMismatch(
+        by: widget.user,
+        site: widget.site,
+        reason: 'rejected',
+        employee: widget.employee,
+        score: match.score,
+        photo: match.photo,
+        at: DateTime.now(),
+      ),
+    );
+    Navigator.of(context).pop(true);
+  }
+
+  /// Writes are not awaited; report a failure even after this screen closes.
+  void _catchWriteError(Future<void> write) {
+    final messenger = ScaffoldMessenger.of(context);
+    write.catchError((Object e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Could not save: $e')));
     });
   }
 
   void _logScore(double score) {
-    if (kDebugMode) {
-      debugPrint(
-        'face score ${score.toStringAsFixed(3)} (threshold $matchThreshold)',
-      );
-    }
-  }
-
-  void _recordMismatch(AttendanceAction action, double score, Uint8List photo) {
-    Repository.instance
-        .recordMismatch(
-          action: action,
-          by: widget.user,
-          site: widget.site,
-          employee: widget.employee,
-          at: DateTime.now(),
-          score: score,
-          threshold: matchThreshold,
-          photo: photo,
-        )
-        .catchError((Object e) {
-          if (mounted) showSnack(context, 'Could not save: $e');
-        });
-  }
-
-  void _commit() {
-    final match = _match;
-    if (match == null || match.action != _action || _loadFailed) return;
-    if (widget.now().difference(match.at) > matchLifetime) {
-      setState(() => _match = null);
-      showSnack(context, 'Photo expired, please take a new photo');
-      return;
-    }
-    // Consume the match before writing so a second tap finds nothing.
-    if (dateKey(DateTime.now()) != _dayKey) {
-      // Midnight passed since this screen opened: the match is for old day.
-      setState(() {
-        _match = null;
-        _day = null;
-        _dayKey = dateKey(DateTime.now());
-      });
-      _subscribe();
-      showSnack(context, 'New day started, please take a new photo');
-      return;
-    }
-    setState(() => _match = null);
-    final repo = Repository.instance;
-    final Future<void> write;
-    final now = DateTime.now();
-    if (match.action == AttendanceAction.markIn) {
-      write = repo.markIn(
-        by: widget.user,
-        site: widget.site,
-        employee: widget.employee,
-        at: now,
-        method: MarkMethod.photo,
-        score: match.score,
-      );
-    } else {
-      write = repo.markOut(
-        by: widget.user,
-        site: widget.site,
-        employee: widget.employee,
-        at: now,
-        method: MarkMethod.photo,
-        score: match.score,
-        amounts: const Amounts(),
-      );
-    }
-    write.catchError((Object e) {
-      if (mounted) showSnack(context, 'Could not save: $e');
-    });
+    if (kDebugMode) debugPrint('face score ${score.toStringAsFixed(3)}');
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final action = _action;
-    final match = _match;
+    final day = _day;
+    final otherSite =
+        day != null &&
+        action != AttendanceAction.complete &&
+        day.siteId.isNotEmpty &&
+        day.siteId != widget.site.id;
     return Scaffold(
       appBar: AppBar(title: Text(widget.employee.name)),
       body: !_loaded
@@ -260,39 +262,18 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Center(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: FutureBuilder<Uint8List?>(
-                        future: _registered,
-                        builder: (context, snap) {
-                          final bytes = snap.data;
-                          if (bytes == null) {
-                            return Container(
-                              height: 200,
-                              width: 200,
-                              color: scheme.surfaceContainerHighest,
-                              child: Icon(
-                                Icons.person,
-                                size: 64,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            );
-                          }
-                          return Image.memory(
-                            bytes,
-                            height: 200,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const SizedBox(
-                              height: 200,
-                              width: 200,
-                              child: Icon(Icons.person, size: 64),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                  Center(child: _photo(scheme)),
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.employee.name,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
+                  if (widget.employee.employeeCode.isNotEmpty)
+                    Text(
+                      widget.employee.employeeCode,
+                      textAlign: TextAlign.center,
+                    ),
                   const SizedBox(height: 16),
                   Text(
                     'Today · ${formatDate(parseDateKey(_dayKey))}',
@@ -301,10 +282,19 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'In: ${formatTime(_day?.inAt)}    '
-                    'Out: ${formatTime(_day?.outAt)}',
+                    'In: ${formatTime(day?.inAt)}    '
+                    'Out: ${formatTime(day?.outAt)}',
                     textAlign: TextAlign.center,
                   ),
+                  if (otherSite)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Marked in at ${day.siteName}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
                   const SizedBox(height: 24),
                   if (action == AttendanceAction.complete)
                     const Text(
@@ -313,66 +303,31 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
                       style: TextStyle(fontWeight: FontWeight.bold),
                     )
                   else ...[
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(50),
-                      ),
-                      onPressed: _analysing ? null : _takePhoto,
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      label: Text(
-                        (match == null && _error == null)
-                            ? 'Take photo'
-                            : 'Retake photo',
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Please click user photo to mark their attendance',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 16),
-                    if (_analysing)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Center(child: CircularProgressIndicator()),
-                      ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: scheme.error),
-                        ),
-                      ),
-                    if (match != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Column(
-                          children: [
-                            const Text(
-                              'Photo matched',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text(
-                              '${formatDate(match.at)}  '
-                              '${formatTime(match.at)}',
-                            ),
-                          ],
-                        ),
-                      ),
+                    if (action == AttendanceAction.markOut) ...[
+                      _amount(_refreshments, 'Refreshments'),
+                      _amount(_dailyExpense, 'Daily expense'),
+                      _amount(_advance, 'Advance'),
+                    ],
                     FilledButton(
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(50),
                       ),
-                      onPressed: match != null ? _commit : null,
+                      onPressed: _commit,
                       child: Text(
                         action == AttendanceAction.markIn
-                            ? 'Mark in'
-                            : 'Mark out',
+                            ? 'Mark In'
+                            : 'Mark Out',
                       ),
+                    ),
+                  ],
+                  if (widget.match != null) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      onPressed: _reject,
+                      child: const Text('Not the correct user'),
                     ),
                   ],
                 ],
@@ -380,4 +335,45 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
             ),
     );
   }
+
+  Widget _photo(ColorScheme scheme) {
+    final placeholder = Container(
+      height: 200,
+      width: 200,
+      color: scheme.surfaceContainerHighest,
+      child: Icon(Icons.person, size: 64, color: scheme.onSurfaceVariant),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: FutureBuilder<Uint8List?>(
+        future: _registered,
+        builder: (context, snap) {
+          final bytes = snap.data;
+          if (bytes == null) return placeholder;
+          return Image.memory(
+            bytes,
+            height: 200,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => placeholder,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _amount(TextEditingController c, String label) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(
+      controller: c,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: label,
+        errorText: _amountErrors.contains(c) ? 'Enter a valid amount' : null,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      onChanged: (_) {
+        if (_amountErrors.remove(c)) setState(() {});
+      },
+    ),
+  );
 }

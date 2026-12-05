@@ -72,7 +72,9 @@ void main() {
 
     test('skips other model', () {
       final r = searchFaces(
-        employees: [e('old', [1, 0], model: 'old')],
+        employees: [
+          e('old', [1, 0], model: 'old'),
+        ],
         probe: [1, 0],
         modelId: 'm1',
       );

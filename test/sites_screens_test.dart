@@ -1,5 +1,5 @@
 import 'package:attendance_app/models.dart';
-import 'package:attendance_app/ui/employee_screens.dart';
+import 'package:attendance_app/ui/site_attendance_screen.dart';
 import 'package:attendance_app/ui/sites_screens.dart';
 import 'package:attendance_app/repository.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -127,7 +127,7 @@ void main() {
       expect(find.byTooltip('Register site'), findsNothing);
     });
 
-    testWidgets('lists sites and opens employees', (t) async {
+    testWidgets('lists sites and opens the site screen', (t) async {
       final fake = await pumpApp(t, const SitesScreen(user: manager));
       await t.runAsync(() async {
         await fake.collection('ATTENDANCE_sites').add({
@@ -142,7 +142,7 @@ void main() {
       expect(find.byTooltip('Register site'), findsNothing);
       await t.tap(find.text('Lodha Park'));
       await t.pumpAndSettle();
-      expect(find.byType(EmployeesScreen), findsOneWidget);
+      expect(find.byType(SiteAttendanceScreen), findsOneWidget);
     });
   });
 }
