@@ -90,19 +90,31 @@ class Repository {
     return list;
   });
 
-  /// Looks up `employeeCodes/{code}` then the employee. Null when either is
-  /// missing or the employee's code has since changed (stale code doc).
-  Future<Employee?> findEmployeeByCode(
-    String code, {
-    bool serverOnly = false,
-  }) async {
+  /// Every worker, from the server (never the local cache), sorted by name.
+  /// For reports, where a cached list could be missing or stale.
+  Future<List<Employee>> fetchAllEmployees() async {
+    final q = await _employees.get(const GetOptions(source: Source.server));
+    final list = q.docs.map(Employee.fromDoc).toList();
+    list.sort((a, b) => _byName(a.name, b.name));
+    return list;
+  }
+
+  /// The worker whose current code is [code], or null.
+  ///
+  /// Searches the employees list first: it is kept in the local cache, so
+  /// this works offline for every worker the phone has seen. Falls back to
+  /// `employeeCodes/{code}` then the employee; that may throw offline. Null
+  /// when the code is invalid, unused, or stale (its worker changed code).
+  Future<Employee?> findEmployeeByCode(String code) async {
     final key = normalizeCode(code);
-    if (key.isEmpty) return null;
-    final opts = serverOnly ? const GetOptions(source: Source.server) : null;
-    final c = await _codes.doc(key).get(opts);
+    if (!isValidCode(key)) return null;
+    final cached = await watchAllEmployees().first;
+    final hit = cached.where((e) => e.employeeCode == key).firstOrNull;
+    if (hit != null) return hit;
+    final c = await _codes.doc(key).get();
     final id = c.data()?['employeeId'] as String?;
     if (id == null) return null;
-    final e = await _employees.doc(id).get(opts);
+    final e = await _employees.doc(id).get();
     if (!e.exists) return null;
     final emp = Employee.fromDoc(e);
     return emp.employeeCode == key ? emp : null;
@@ -113,7 +125,7 @@ class Repository {
   /// code stays reserved to its worker even after they change code.
   Future<String?> codeOwnerId(String code, {bool serverOnly = true}) async {
     final key = normalizeCode(code);
-    if (key.isEmpty) return null;
+    if (!isValidCode(key)) return null;
     final opts = serverOnly ? const GetOptions(source: Source.server) : null;
     final c = await _codes.doc(key).get(opts);
     return c.data()?['employeeId'] as String?;

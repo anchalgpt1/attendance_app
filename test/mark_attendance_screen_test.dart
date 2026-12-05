@@ -108,6 +108,17 @@ class FailingAttendanceRepository extends SpyRepository {
       Stream<AttendanceDay?>.error(Exception('offline'));
 }
 
+class NoPhotoRepository extends SpyRepository {
+  NoPhotoRepository(super.db);
+
+  @override
+  Future<Uint8List?> getEmployeePhoto(String employeeId) async =>
+      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+}
+
+const offlinePhotoNotice =
+    'Registered photo not available offline — confirm name and code with the worker';
+
 late SpyRepository spy;
 
 Future<FakeFirebaseFirestore> pumpMark(
@@ -117,6 +128,7 @@ Future<FakeFirebaseFirestore> pumpMark(
   PhotoMatch? match,
   Map<String, dynamic>? todayDoc,
   bool failAttendance = false,
+  bool noPhoto = false,
 }) async {
   // Tall enough that the amount boxes and buttons are all built.
   t.view.physicalSize = const Size(800, 1600);
@@ -136,6 +148,8 @@ Future<FakeFirebaseFirestore> pumpMark(
   });
   spy = failAttendance
       ? FailingAttendanceRepository(fake)
+      : noPhoto
+      ? NoPhotoRepository(fake)
       : SpyRepository(fake);
   Repository.instance = spy;
   await t.pumpWidget(
@@ -326,5 +340,16 @@ void main() {
       findsOneWidget,
     );
     expect(btn('Mark In'), findsNothing);
+  });
+
+  testWidgets('registered photo unavailable shows a notice', (t) async {
+    await pumpMark(t, noPhoto: true);
+    expect(find.text(offlinePhotoNotice), findsOneWidget);
+    expect(btn('Mark In'), findsOneWidget);
+  });
+
+  testWidgets('registered photo shown: no offline notice', (t) async {
+    await pumpMark(t);
+    expect(find.text(offlinePhotoNotice), findsNothing);
   });
 }

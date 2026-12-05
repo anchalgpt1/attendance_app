@@ -150,7 +150,7 @@ class _DownloadAttendanceScreenState extends State<DownloadAttendanceScreen> {
         records = site == null
             ? await repo.fetchAllAttendance(fromKey, toKey)
             : await repo.fetchSiteAttendance(site.id, fromKey, toKey);
-        final employees = await repo.watchAllEmployees().first;
+        final employees = await repo.fetchAllEmployees();
         codes = {for (final e in employees) e.id: e.employeeCode};
       } catch (e) {
         debugPrint('Attendance fetch failed: $e');

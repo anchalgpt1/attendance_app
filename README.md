@@ -70,14 +70,18 @@ checking the `role` on the person's `ATTENDANCE_users` document.
 2. If the photo matches someone already registered, the app asks whether it
    is the same person. **Update** re-registers them (new name, code or photo);
    **Different person** carries on with a new registration.
-3. A code already used by another worker is refused. A worker may go back to
-   a code they used before.
+3. If the code already belongs to another worker (for example one whose face
+   no longer matches), the app shows that worker's registered photo, name and
+   code: **Update** re-registers them with the new photo; **Cancel** goes
+   back. A worker may go back to a code they used before.
+4. Codes may contain only letters, numbers, `-` and `_`.
 
 **Marking attendance (supervisor)**
 
 1. Home -> **Mark attendance** -> pick a site -> **Add user attendance**.
 2. **Take photo**. The app searches all registered workers. If it finds one,
-   check the name and photo shown, then confirm. If it matches nobody (or the
+   check the name and photo shown, then confirm. Offline, the registered
+   photo may not be available: confirm the name and code with the worker. If it matches nobody (or the
    supervisor taps **Not the correct user**), the supervisor can use
    **Use employee code** instead, or **Register user** for a new worker.
 3. The first confirmation of the day is **In**; the second is **Out**, with
@@ -176,14 +180,14 @@ checklist below.
 Stored face embeddings are tied to the crop and model that made them
 (`embeddingModel`, currently `mobilefacenet-v1-sq20`). If the face crop or the
 model is changed, bump `modelId` in `lib/face/tflite_face_matcher.dart`;
-workers registered before the change then show "This worker's photo needs to
-be registered again" and must be re-registered.
+workers registered before the change then no longer match a photo. Mark them
+by code, and re-register them: **Register user**, type their code, take a
+photo, and tap **Update** when their registered photo is shown.
 
 ## Before going live
 
 - [ ] **Publish the rules**: paste `firestore.rules` -> Firestore -> Rules ->
-      **Publish**.
-- [ ] **Republish the rules** after the manager change (see Managers above).
+      **Publish** (they changed on this branch; see Rules update above).
 - [ ] **Create the composite index** (see Indexes above).
 - [ ] **Open a downloaded report in Excel or Google Sheets** and check it reads
       correctly.

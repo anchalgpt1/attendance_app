@@ -59,6 +59,17 @@ class Site {
 String normalizeCode(String raw) =>
     raw.replaceAll(RegExp(r'\s+'), '').toUpperCase();
 
+final _codePattern = RegExp(r'^[A-Z0-9_-]+$');
+final _reservedId = RegExp(r'^__.*__$');
+
+/// Whether a normalized code can be stored. Codes are Firestore document
+/// ids, which cannot hold `/`; `.`, `..` and `__x__` are reserved.
+bool isValidCode(String normalized) =>
+    _codePattern.hasMatch(normalized) && !_reservedId.hasMatch(normalized);
+
+/// Shown under a code box when [isValidCode] fails.
+const invalidCodeMessage = 'Use only letters, numbers, - and _';
+
 class Employee {
   const Employee({
     required this.id,

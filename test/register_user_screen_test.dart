@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:attendance_app/face/face_matcher.dart';
@@ -148,11 +149,21 @@ HostState host(WidgetTester t) =>
     t.state<HostState>(find.byType(Host, skipOffstage: false));
 
 class OfflineRepository extends Repository {
-  OfflineRepository(super.db);
+  OfflineRepository(super.db, {this.code = 'unavailable'});
+  final String code;
 
   @override
   Future<String?> codeOwnerId(String code, {bool serverOnly = true}) async =>
-      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+      throw FirebaseException(plugin: 'cloud_firestore', code: this.code);
+}
+
+/// The employee list arrives only when [list] is completed.
+class SlowEmployeesRepository extends Repository {
+  SlowEmployeesRepository(super.db);
+  final list = Completer<List<Employee>>();
+
+  @override
+  Stream<List<Employee>> watchAllEmployees() => list.future.asStream();
 }
 
 class ThrowingCamera implements Camera {
@@ -304,7 +315,7 @@ void main() {
     expect(emps.singleWhere((d) => d.id == 'r1')['name'], 'Ravi');
   });
 
-  testWidgets('code of another worker is refused', (t) async {
+  testWidgets('code of another worker: Cancel writes nothing', (t) async {
     final fake = await pumpRegister(
       t,
       [validPhoto()],
@@ -324,14 +335,53 @@ void main() {
     await tickConsent(t);
     await tapRegister(t);
 
-    expect(find.text('Code already used by Sunil'), findsOneWidget);
+    expect(
+      find.text('Already registered as Sunil (CC5). Update their details?'),
+      findsOneWidget,
+    );
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
     expect(find.byType(RegisterUserScreen), findsOneWidget);
     expect((await docs(t, fake, 'employees')).single.id, 's1');
     expect(await docs(t, fake, 'employeePhotos'), isEmpty);
     expect(host(t).popped, isFalse);
+    expect(registerEnabled(t), isTrue);
   });
 
-  testWidgets('stale code of another worker is refused', (t) async {
+  testWidgets('code of a worker whose face no longer matches: Update '
+      're-registers them', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+      ],
+    );
+    await seedWorker(
+      t,
+      fake,
+      id: 's1',
+      name: 'Sunil',
+      code: 'CC5',
+      embedding: [0.0, 1.0],
+    );
+    await fillAndConsent(t, 'Sunil K', 'cc5');
+    await tickConsent(t);
+    await tapRegister(t);
+    await t.tap(find.text('Update'));
+    await t.pumpAndSettle();
+    await settle(t);
+    await t.pumpAndSettle();
+
+    final emps = await docs(t, fake, 'employees');
+    expect(emps.single.id, 's1');
+    expect(emps.single['name'], 'Sunil K');
+    expect(emps.single['faceEmbedding'], [1.0, 0.0]);
+    expect((await docs(t, fake, 'employeePhotos')).single.id, 's1');
+    expect(host(t).result, 's1');
+  });
+
+  testWidgets('stale code of another worker offers to update them', (t) async {
     final fake = await pumpRegister(
       t,
       [validPhoto()],
@@ -357,8 +407,100 @@ void main() {
     await tickConsent(t);
     await tapRegister(t);
 
-    expect(find.text('Code already used by Sunil'), findsOneWidget);
+    expect(
+      find.text('Already registered as Sunil (CC6). Update their details?'),
+      findsOneWidget,
+    );
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
     expect((await docs(t, fake, 'employees')).length, 1);
+  });
+
+  testWidgets('code owned by an unknown worker is refused', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0]),
+      ],
+    );
+    await t.runAsync(
+      () => fake.collection('ATTENDANCE_employeeCodes').doc('CC5').set({
+        'employeeId': 'gone',
+      }),
+    );
+    await fillAndConsent(t, 'Ramesh', 'CC5');
+    await tickConsent(t);
+    await tapRegister(t);
+    expect(find.text('Code already used by CC5'), findsOneWidget);
+    expect(await docs(t, fake, 'employees'), isEmpty);
+  });
+
+  testWidgets('code with invalid characters is rejected', (t) async {
+    await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0]),
+      ],
+    );
+    await fillAndConsent(t, 'Ramesh', 'CC/045');
+    await tickConsent(t);
+    expect(find.text('Use only letters, numbers, - and _'), findsOneWidget);
+    expect(registerEnabled(t), isFalse);
+    await t.enterText(codeField, 'CC-045');
+    await t.pump();
+    expect(find.text('Use only letters, numbers, - and _'), findsNothing);
+    expect(registerEnabled(t), isTrue);
+  });
+
+  testWidgets('non-network error shows its code, not offline', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0]),
+      ],
+    );
+    Repository.instance = OfflineRepository(fake, code: 'permission-denied');
+    await fillAndConsent(t, 'Ramesh', 'CC7');
+    await tickConsent(t);
+    await tapRegister(t);
+
+    expect(
+      find.text('Could not check code: permission-denied'),
+      findsOneWidget,
+    );
+    expect(find.text('Connect to the internet to register'), findsNothing);
+    expect(await docs(t, fake, 'employees'), isEmpty);
+  });
+
+  testWidgets('duplicate-face check waits for the employee list', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+      ],
+    );
+    final slow = SlowEmployeesRepository(fake);
+    Repository.instance = slow;
+    await takePhoto(t);
+    // The list arrives after the photo was analysed.
+    slow.list.complete([
+      const Employee(
+        id: 'r1',
+        name: 'Ravi',
+        employeeCode: 'CC1',
+        faceEmbedding: [1.0, 0.0],
+        embeddingModel: 'fake-v1',
+      ),
+    ]);
+    await settle(t);
+    expect(
+      find.text('Already registered as Ravi (CC1). Update their details?'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('offline: blocked with a message, nothing written', (t) async {

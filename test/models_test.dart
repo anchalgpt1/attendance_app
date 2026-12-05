@@ -18,6 +18,15 @@ void main() {
     expect(normalizeCode('Ab-3'), 'AB-3');
   });
 
+  test('isValidCode allows only letters, numbers, - and _', () {
+    for (final ok in ['CC5', 'AB-3', 'A_1', '045']) {
+      expect(isValidCode(ok), isTrue, reason: ok);
+    }
+    for (final bad in ['CC/045', '.', '..', '__X__', 'CC.5', 'Ç5', '']) {
+      expect(isValidCode(bad), isFalse, reason: bad);
+    }
+  });
+
   test('nextAction', () {
     expect(nextAction(null), AttendanceAction.markIn);
     expect(nextAction(day(inAt: t(9, 42))), AttendanceAction.markOut);

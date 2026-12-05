@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -154,7 +155,7 @@ class _IdentifyWorkerScreenState extends State<IdentifyWorkerScreen> {
 
   Future<void> _findByCode() async {
     final code = normalizeCode(_code.text);
-    if (_busy || code.isEmpty) return;
+    if (_busy || !isValidCode(code)) return;
     setState(() {
       _busy = true;
       _notFoundCode = null;
@@ -163,9 +164,20 @@ class _IdentifyWorkerScreenState extends State<IdentifyWorkerScreen> {
     try {
       employee = await Repository.instance.findEmployeeByCode(code);
     } catch (e) {
+      debugPrint('Code lookup failed: $e');
       if (!mounted) return;
       setState(() => _busy = false);
-      showSnack(context, 'Could not find employee: $e');
+      // Codes of workers already on this phone are found offline; only an
+      // unknown code needs the server.
+      if (e is FirebaseException && e.code != 'unavailable') {
+        showSnack(context, 'Could not find employee: ${e.code}');
+      } else {
+        showSnack(
+          context,
+          'Code not found on this phone. '
+          'Connect to the internet and try again.',
+        );
+      }
       return;
     }
     if (!mounted) return;
@@ -251,45 +263,48 @@ class _IdentifyWorkerScreenState extends State<IdentifyWorkerScreen> {
     );
   }
 
-  List<Widget> _codeSection(Color error) => [
-    const SizedBox(height: 8),
-    if (_codeMessage != null)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Text(_codeMessage!, textAlign: TextAlign.center),
-      ),
-    TextField(
-      controller: _code,
-      autofocus: true,
-      textCapitalization: TextCapitalization.characters,
-      decoration: InputDecoration(
-        labelText: 'CC employee code',
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      onChanged: (_) => setState(() => _notFoundCode = null),
-      onSubmitted: (_) => _findByCode(),
-    ),
-    const SizedBox(height: 12),
-    FilledButton(
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-      onPressed: _busy || normalizeCode(_code.text).isEmpty
-          ? null
-          : _findByCode,
-      child: const Text('Find'),
-    ),
-    if (_notFoundCode != null) ...[
-      const SizedBox(height: 16),
-      Text(
-        'User not found, please register the user',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: error),
-      ),
+  List<Widget> _codeSection(Color error) {
+    final code = normalizeCode(_code.text);
+    final invalid = code.isNotEmpty && !isValidCode(code);
+    return [
       const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: _register,
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Register user'),
+      if (_codeMessage != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(_codeMessage!, textAlign: TextAlign.center),
+        ),
+      TextField(
+        controller: _code,
+        autofocus: true,
+        textCapitalization: TextCapitalization.characters,
+        decoration: InputDecoration(
+          labelText: 'CC employee code',
+          errorText: invalid ? invalidCodeMessage : null,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+        onChanged: (_) => setState(() => _notFoundCode = null),
+        onSubmitted: (_) => _findByCode(),
       ),
-    ],
-  ];
+      const SizedBox(height: 12),
+      FilledButton(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+        onPressed: _busy || !isValidCode(code) ? null : _findByCode,
+        child: const Text('Find'),
+      ),
+      if (_notFoundCode != null) ...[
+        const SizedBox(height: 16),
+        Text(
+          'User not found, please register the user',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: error),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _register,
+          icon: const Icon(Icons.person_add_alt_1),
+          label: const Text('Register user'),
+        ),
+      ],
+    ];
+  }
 }

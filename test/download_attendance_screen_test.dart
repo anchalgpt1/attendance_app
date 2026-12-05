@@ -42,6 +42,22 @@ class CodeRepository extends Repository {
   ) async => throw error;
 }
 
+/// The employees cache is empty, as on a phone that never listed workers;
+/// only the server has their codes.
+class EmptyCacheRepository extends Repository {
+  EmptyCacheRepository(super.db);
+  int serverFetches = 0;
+
+  @override
+  Stream<List<Employee>> watchAllEmployees() => Stream.value(const []);
+
+  @override
+  Future<List<Employee>> fetchAllEmployees() {
+    serverFetches++;
+    return super.fetchAllEmployees();
+  }
+}
+
 late FakeExcelSaver saver;
 
 Future<FakeFirebaseFirestore> pump(
@@ -326,5 +342,16 @@ void main() {
     await t.pump();
     await t.pump();
     expect(saver.shared, hasLength(1));
+  });
+
+  testWidgets('employee codes come from the server, not the cache', (t) async {
+    final fake = await pump(t);
+    await seed(t, fake);
+    final repo = EmptyCacheRepository(fake);
+    Repository.instance = repo;
+    await tapDownload(t);
+    final s = sheet(saver.shared.single.$2);
+    expect(RegExp(r'<c r="C2"[^>]*><is><t[^>]*>R1</t>').hasMatch(s), isTrue);
+    expect(repo.serverFetches, 1);
   });
 }

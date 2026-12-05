@@ -133,6 +133,28 @@ void main() {
       expect(await repo.findEmployeeByCode('XX'), isNull);
     });
 
+    test(
+      'findEmployeeByCode uses the employees list, not the code doc',
+      () async {
+        // Offline the code doc is rarely cached but the employees list is.
+        final id = await register();
+        await db.collection('ATTENDANCE_employeeCodes').doc('CC12').delete();
+        expect((await repo.findEmployeeByCode('cc12'))!.id, id);
+      },
+    );
+
+    test('lookups with an invalid code return null without a read', () async {
+      expect(await repo.findEmployeeByCode('CC/045'), isNull);
+      expect(await repo.codeOwnerId('CC/045'), isNull);
+    });
+
+    test('fetchAllEmployees returns every worker', () async {
+      final id = await register();
+      final list = await repo.fetchAllEmployees();
+      expect(list.single.id, id);
+      expect(list.single.employeeCode, 'CC12');
+    });
+
     test('codeOwnerId returns the code doc owner, even when stale', () async {
       final id = await register();
       expect(await repo.codeOwnerId(' cc 12 '), id);

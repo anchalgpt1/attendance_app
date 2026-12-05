@@ -25,6 +25,11 @@ class PhotoMatch {
   final Uint8List photo;
 }
 
+/// Shown when the registered photo cannot be loaded, e.g. offline.
+const photoUnavailableNotice =
+    'Registered photo not available offline — '
+    'confirm name and code with the worker';
+
 /// How long a face match may be used before a new photo is needed.
 const Duration matchLifetime = Duration(minutes: 2);
 
@@ -336,6 +341,8 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
     );
   }
 
+  /// The registered photo. When it cannot be loaded (offline and not
+  /// cached) a notice asks the supervisor to check name and code instead.
   Widget _photo(ColorScheme scheme) {
     final placeholder = Container(
       height: 200,
@@ -343,21 +350,38 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
       color: scheme.surfaceContainerHighest,
       child: Icon(Icons.person, size: 64, color: scheme.onSurfaceVariant),
     );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: FutureBuilder<Uint8List?>(
-        future: _registered,
-        builder: (context, snap) {
-          final bytes = snap.data;
-          if (bytes == null) return placeholder;
-          return Image.memory(
+    final unavailable = Column(
+      children: [
+        ClipRRect(borderRadius: BorderRadius.circular(12), child: placeholder),
+        const SizedBox(height: 8),
+        Text(
+          photoUnavailableNotice,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: scheme.error),
+        ),
+      ],
+    );
+    return FutureBuilder<Uint8List?>(
+      future: _registered,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: placeholder,
+          );
+        }
+        final bytes = snap.data;
+        if (bytes == null) return unavailable;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.memory(
             bytes,
             height: 200,
             fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => placeholder,
-          );
-        },
-      ),
+            errorBuilder: (_, _, _) => unavailable,
+          ),
+        );
+      },
     );
   }
 

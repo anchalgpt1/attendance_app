@@ -116,6 +116,14 @@ Future<List<Map<String, dynamic>>> mismatches(
         .map((d) => d.data())
         .toList();
 
+class LookupFailingRepository extends Repository {
+  LookupFailingRepository(super.db, this.error);
+  final Object error;
+
+  @override
+  Future<Employee?> findEmployeeByCode(String code) async => throw error;
+}
+
 void main() {
   testWidgets('photo match opens mark screen; Mark In records photo', (
     t,
@@ -238,5 +246,65 @@ void main() {
     expect(await attendance(t, f), isNull);
     expect(find.byType(MarkAttendanceScreen), findsNothing);
     expect(find.byType(IdentifyWorkerScreen), findsOneWidget);
+  });
+
+  testWidgets('code found from the employees list without its code doc', (
+    t,
+  ) async {
+    final f = await pumpIdentify(t);
+    await t.runAsync(
+      () => f.collection('ATTENDANCE_employeeCodes').doc('CC5').delete(),
+    );
+    await tapText(t, 'Use employee code');
+    await enterCode(t, 'cc5');
+    expect(find.byType(MarkAttendanceScreen), findsOneWidget);
+  });
+
+  testWidgets('offline unknown code shows a connection message', (t) async {
+    final f = await pumpIdentify(t);
+    Repository.instance = LookupFailingRepository(
+      f,
+      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+    );
+    await tapText(t, 'Use employee code');
+    await enterCode(t, 'cc9');
+    expect(
+      find.text(
+        'Code not found on this phone. Connect to the internet and try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('cloud_firestore'), findsNothing);
+  });
+
+  testWidgets('other lookup errors show their code', (t) async {
+    final f = await pumpIdentify(t);
+    Repository.instance = LookupFailingRepository(
+      f,
+      FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+    );
+    await tapText(t, 'Use employee code');
+    await enterCode(t, 'cc9');
+    expect(
+      find.text('Could not find employee: permission-denied'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('code with invalid characters is rejected', (t) async {
+    await pumpIdentify(t);
+    await tapText(t, 'Use employee code');
+    await t.enterText(
+      find.widgetWithText(TextField, 'CC employee code'),
+      'cc/045',
+    );
+    await t.pump();
+    expect(find.text('Use only letters, numbers, - and _'), findsOneWidget);
+    expect(
+      t
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Find'))
+          .onPressed,
+      isNull,
+    );
   });
 }
