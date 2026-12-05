@@ -7,7 +7,7 @@ import 'firebase_options.dart';
 import 'models.dart';
 import 'repository.dart';
 import 'ui/common.dart';
-import 'ui/sites_screens.dart';
+import 'ui/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,7 +91,7 @@ class AttendanceApp extends StatelessWidget {
 }
 
 /// Signs in anonymously, asks for a name on first launch, then routes to the
-/// sites screen.
+/// home screen.
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -148,7 +148,7 @@ class _AuthGateState extends State<AuthGate> {
             }
             final user = snap.data;
             if (user == null) return NameScreen(uid: authUser.uid);
-            return SitesScreen(user: user);
+            return HomeScreen(user: user);
           },
         );
       },
