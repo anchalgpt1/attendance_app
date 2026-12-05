@@ -27,11 +27,11 @@ service cloud.firestore {
       return isSupervisor() || isManager();
     }
 
-    // After the batch, ATTENDANCE_employeeCodes/{code} must point at this
-    // employee. A code doc can only be created (never updated), so a code
-    // already taken by someone else makes the whole batch fail.
     // After the batch, the employee doc for [employeeId] has [code] as its
-    // code: a code doc can only be written by a batch that also writes it.
+    // code, so a code doc can only be written by a batch that also writes the
+    // worker it points at. Code docs are created once and may only be
+    // re-written by the same worker, so a code taken by someone else makes the
+    // whole batch fail.
     function employeeHasCodeAfter(employeeId, code) {
       return getAfter(/databases/$(database)/documents/ATTENDANCE_employees/$(employeeId)).data.employeeCode == code;
     }
@@ -43,6 +43,7 @@ service cloud.firestore {
         || ('updatedAt' in e && e.updatedAt == request.time);
     }
 
+    // After the batch, the code doc for [code] exists and points at [employeeId].
     function codeOwnedAfter(employeeId, code) {
       return existsAfter(/databases/$(database)/documents/ATTENDANCE_employeeCodes/$(code))
         && getAfter(/databases/$(database)/documents/ATTENDANCE_employeeCodes/$(code)).data.employeeId == employeeId;

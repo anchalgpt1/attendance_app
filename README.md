@@ -1,11 +1,16 @@
 # Site Attendance
 
-A Flutter app (Android and iOS) for supervisors to record worker attendance on
-construction sites. A supervisor signs in with a name, picks a site, registers
-workers once (name, photo, consent), then marks each worker **In** and **Out**
-each day by taking a photo. The photo is compared on the phone with the
-worker's saved face; a match records the time. Failed matches are kept for
-audit. Marking works offline and syncs when the phone is back online.
+A Flutter app (Android and iOS) for supervisors and managers to record worker
+attendance on construction sites. Anyone signs in with a name. From the home
+screen they can **Register user** (name, employee code, photo, consent) once
+per worker; workers are not tied to a site. To mark attendance a supervisor
+picks a site, taps **Add user attendance** and takes a photo of the worker.
+The app searches all registered workers by face on the phone; if nobody
+matches, the supervisor types the employee code instead. The first mark of the
+day is **In**; the next is **Out**, where the supervisor also enters
+refreshments, daily expense and advance amounts. Failed or rejected photo
+searches are kept for audit. Marking works offline and syncs when the phone
+is back online.
 
 ## Firebase setup
 
@@ -34,23 +39,50 @@ All collection names start with `ATTENDANCE_`.
 
 | Path | Fields |
 |---|---|
-| `users/{uid}` | `name`, `role: "supervisor"`, `createdAt` |
+| `users/{uid}` | `name`, `role: "supervisor"` or `"manager"`, `createdAt` |
 | `sites/{siteId}` | `name`, `quotationNumber`, `city`, `createdByUid`, `createdByName`, `createdAt` |
-| `employees/{employeeId}` | `siteId`, `name`, `faceEmbedding`, `embeddingModel`, `consentGiven: true`, `consentAt`, `createdByUid`, `createdByName`, `createdAt` |
+| `employees/{employeeId}` | `name`, `employeeCode`, `faceEmbedding`, `embeddingModel`, `consentGiven: true`, `consentAt`, `createdByUid`, `createdByName`, `createdAt`, and after a re-registration `updatedAt`, `updatedByUid`, `updatedByName` (no `siteId`: workers are not tied to a site) |
+| `employeeCodes/{code}` | `employeeId`, `createdAt`. Looks up a worker from their code (upper case, no spaces). A code stays reserved to its worker even if they later change code. |
 | `employeePhotos/{employeeId}` | `photo` (JPEG bytes; separate so lists stay light) |
-| `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName`, `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inScore`, then the same `out*` fields once marked out |
-| `photoMismatches/{autoId}` | `action` (`in`/`out`), `employeeId`, `employeeName`, `siteId`, `siteName`, `quotationNumber`, `supervisorUid`, `supervisorName`, `attemptedAt`, `serverAt`, `score`, `threshold`, `photo` |
+| `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName` (the site where the worker was marked in), `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inMethod` (`photo` or `code`), `inScore` (photo only), then once marked out the same `out*` fields plus `refreshments`, `dailyExpense`, `advance` (amounts, 0 or more). Records made before this change have no method and count as photo. |
+| `photoMismatches/{autoId}` | `action` (`identify` for new records; older `in`/`out`), `reason` (`noMatch` = the photo matched nobody, `rejected` = the supervisor tapped "Not the correct user"), `employeeId`, `employeeName` (blank for `noMatch`), `siteId`, `siteName`, `quotationNumber`, `supervisorUid`, `supervisorName`, `attemptedAt`, `serverAt`, `score`, `photo` |
 
 `inAt`/`outAt` are the phone's clock; `inServerAt`/`outServerAt` are server
 time, so a phone with a changed clock can be spotted. The rules allow creating
-records and adding the single mark-out; nothing can be edited or deleted from
-the app.
+records and adding the single mark-out; attendance cannot be edited or
+deleted from the app. Workers can be re-registered (name, code, photo), but
+never deleted.
 
-## Managers
+## Supervisors and managers
 
-A manager can look at attendance but cannot register workers or mark anyone
-in or out. Only supervisors can write; the security rules enforce this by
+**Supervisors** register workers, mark attendance (In, Out, amounts) and
+register sites.
+
+**Managers** can also register and re-register workers, but cannot mark
+anyone in or out and cannot create sites. They see **View attendance** on the
+home screen instead of **Mark attendance**. The security rules enforce this by
 checking the `role` on the person's `ATTENDANCE_users` document.
+
+**Registering a worker (Register user)**
+
+1. Enter the name and a unique employee code, take a photo, tick the consent
+   box and tap **Register**.
+2. If the photo matches someone already registered, the app asks whether it
+   is the same person. **Update** re-registers them (new name, code or photo);
+   **Different person** carries on with a new registration.
+3. A code already used by another worker is refused. A worker may go back to
+   a code they used before.
+
+**Marking attendance (supervisor)**
+
+1. Home -> **Mark attendance** -> pick a site -> **Add user attendance**.
+2. **Take photo**. The app searches all registered workers. If it finds one,
+   check the name and photo shown, then confirm. If it matches nobody (or the
+   supervisor taps **Not the correct user**), the supervisor can use
+   **Use employee code** instead, or **Register user** for a new worker.
+3. The first confirmation of the day is **In**; the second is **Out**, with
+   the three amounts (blank counts as 0). A third attempt on the same day
+   does nothing. Photo or code is saved with each mark.
 
 **Making someone a manager**
 
@@ -71,22 +103,24 @@ their new document). The old document can be left alone.
 
 **What a manager sees**
 
-- All sites, and each site's workers.
-- Every site's workers with today's status (Present · In … · Out …, or
-  Absent).
-- Reports downloaded as an Excel file (`.xlsx`) for a site, or for one worker,
-  over a date range. Open it in Excel or Google Sheets.
+- All sites. Inside a site, today's attendance: each worker marked so far,
+  with their In and Out times.
+- Reports downloaded as an Excel file (`.xlsx`) for one site (**Download
+  previous days** inside the site) or for all sites (the download button on
+  the Sites screen), over a date range. Open it in Excel or Google Sheets.
 
 **Offline marks:** supervisors should open the app with internet after each
-shift. Download after that; otherwise attendance marked offline may show as
-Absent.
+shift. Download after that; otherwise attendance marked offline may be
+missing from the file.
 
-**Excel columns:** `Employee name`, `Date`, `Attendance` (Present or Absent),
-`In time`, `Out time`. There is one row per worker per day in the chosen
-range, starting from the later of the chosen From date and the day the
-worker was registered (a day with a record is never dropped); absent workers are listed with blank times.
+**Excel columns (interim layout):** `Date`, `Site`, `Employee code`,
+`Employee name`, `In time`, `In by`, `In method`, `Out time`, `Out by`,
+`Out method`, `Refreshments`, `Daily expense`, `Advance`. There is one row
+per attendance record, sorted by date, then site, then name. Workers with no
+record on a day get no row (there are no Absent rows). `Out` columns are
+blank if the worker was never marked out. The layout may change.
 
-**Date rules for downloads** (these apply to the Excel download only)
+**Date rules for downloads**
 
 - Only the last 6 months can be downloaded.
 - Today can never be chosen (the day is not finished yet).
@@ -94,27 +128,34 @@ worker was registered (a day with a record is never dropped); absent workers are
 
 ## Indexes
 
-Reports for a site or a worker over a date range need two composite indexes
-on `ATTENDANCE_attendance`: `siteId` + `date`, and `employeeId` + `date`
-(both ascending). They are listed in `firestore.indexes.json`. Create them
+Today's attendance for a site and site reports over a date range need one
+composite index on `ATTENDANCE_attendance`: `siteId` + `date` (both
+ascending). It is listed in `firestore.indexes.json`. The all-sites report
+filters on `date` alone and needs no composite index. Create the index
 either by:
 
 - Console: https://console.firebase.google.com/project/attendance-app-d3a5a/firestore/indexes
   -> **Composite** -> **Create index**, collection `ATTENDANCE_attendance`,
-  fields as above (ascending), query scope **Collection**. Wait until each
+  fields as above (ascending), query scope **Collection**. Wait until it
   shows **Enabled**; or
 - CLI: `firebase deploy --only firestore:indexes`.
 
+If an `employeeId` + `date` index was created earlier, it is no longer used
+and can be deleted in the console.
+
 ## Rules update
 
-After the manager change the rules **must be republished**: paste
-`firestore.rules` -> Firestore -> Rules -> **Publish**. Until you do, managers
-can still write.
+`firestore.rules` changed (managers can register workers; new worker-code,
+amount and find-by-photo rules). It **must be republished**: paste
+`firestore.rules` -> Firestore -> Rules -> **Publish**. Until you do, the app
+cannot register workers with codes or mark out with amounts.
 
 ## Reviewing failed matches
 
 Firebase console -> Firestore Database -> `ATTENDANCE_photoMismatches`. Each
-document has the photo, score, threshold, worker, site and supervisor.
+document has the photo, score, worker (if one was found), site and
+supervisor, and a `reason`: `noMatch` (the photo matched nobody) or
+`rejected` (the supervisor said it was not the right person).
 
 ## Face model
 
@@ -143,7 +184,7 @@ be registered again" and must be re-registered.
 - [ ] **Publish the rules**: paste `firestore.rules` -> Firestore -> Rules ->
       **Publish**.
 - [ ] **Republish the rules** after the manager change (see Managers above).
-- [ ] **Create the two composite indexes** (see Indexes above).
+- [ ] **Create the composite index** (see Indexes above).
 - [ ] **Open a downloaded report in Excel or Google Sheets** and check it reads
       correctly.
 - [ ] **Rules Playground checks** (Rules tab -> Rules Playground):
@@ -154,6 +195,9 @@ be registered again" and must be re-registered.
   - a second mark-out on the same attendance doc -> deny
   - a `photoMismatches` create with someone else's `supervisorUid` -> deny
   - an attendance or site create by a user whose `role` is `manager` -> deny
+  - an employee create by a manager -> allow
+  - an `employeeCodes` create for a code that already belongs to another
+    worker -> deny
 - [ ] **Tune the threshold on a real phone**: register 3 or more people, take
       5 match photos of each, plus photos of other people in different light.
       A debug build prints a `face score 0.xxx (threshold 0.6)` line via
