@@ -1,16 +1,11 @@
-import 'dart:typed_data';
-
-import 'package:attendance_app/face/face_matcher.dart';
 import 'package:attendance_app/models.dart';
-import 'package:attendance_app/photo.dart';
 import 'package:attendance_app/ui/download_attendance_screen.dart';
 import 'package:attendance_app/ui/employee_screens.dart';
 import 'package:attendance_app/ui/mark_attendance_screen.dart';
+import 'package:attendance_app/ui/register_user_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as img;
 
 import 'fakes.dart';
 
@@ -21,43 +16,6 @@ const site = Site(
   quotationNumber: 'Q',
   city: 'M',
 );
-const consentText =
-    'Worker has agreed to their photo being used for attendance';
-
-Uint8List validPhoto() {
-  final src = img.Image(width: 40, height: 40);
-  img.fill(src, color: img.ColorRgb8(10, 120, 200));
-  return Uint8List.fromList(img.encodePng(src));
-}
-
-Future<void> settle(WidgetTester t) async {
-  await t.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 300)),
-  );
-  await t.pump();
-}
-
-Future<void> takePhoto(WidgetTester t) async {
-  await t.tap(find.text('Take photo'));
-  await t.pump();
-  await settle(t);
-}
-
-bool submitEnabled(WidgetTester t) =>
-    t
-        .widget<FilledButton>(find.widgetWithText(FilledButton, 'Submit'))
-        .onPressed !=
-    null;
-
-Future<FakeFirebaseFirestore> pumpAdd(
-  WidgetTester t,
-  List<Uint8List?> photos,
-  List<FaceResult> faces,
-) async {
-  Camera.instance = FakeCamera(photos);
-  FaceMatcher.instance = FakeFaceMatcher(faces);
-  return pumpApp(t, const AddEmployeeScreen(user: user, site: site));
-}
 
 void main() {
   testWidgets('empty state', (t) async {
@@ -99,183 +57,11 @@ void main() {
     expect(find.text('Not marked'), findsOneWidget);
   });
 
-  testWidgets('camera cancelled', (t) async {
-    await pumpAdd(t, [null], []);
-    await takePhoto(t);
-    expect(find.byType(Image), findsNothing);
-    expect(find.text('No face found'), findsNothing);
-    expect(find.textContaining('Could not read'), findsNothing);
-    expect(submitEnabled(t), isFalse);
-  });
-
-  testWidgets('no face', (t) async {
-    await pumpAdd(t, [validPhoto()], [const NoFace()]);
-    await takePhoto(t);
-    expect(find.text('No face found'), findsOneWidget);
-    expect(submitEnabled(t), isFalse);
-  });
-
-  testWidgets('multiple faces', (t) async {
-    await pumpAdd(t, [validPhoto()], [const MultipleFaces()]);
-    await takePhoto(t);
-    expect(find.text('More than one face'), findsOneWidget);
-  });
-
-  testWidgets('unreadable photo shows message', (t) async {
-    await pumpAdd(t, [
-      Uint8List.fromList([1, 2, 3]),
-    ], []);
-    await takePhoto(t);
-    expect(find.text('Could not read photo, please retake'), findsOneWidget);
-    expect(find.byType(Image), findsNothing);
-  });
-
-  testWidgets('retake clears earlier error', (t) async {
-    await pumpAdd(
-      t,
-      [validPhoto(), validPhoto()],
-      [
-        const NoFace(),
-        const FaceFound([1.0]),
-      ],
-    );
-    await takePhoto(t);
-    expect(find.text('No face found'), findsOneWidget);
-    await t.tap(find.text('Take photo'));
-    await t.pump();
-    await settle(t);
-    expect(find.text('No face found'), findsNothing);
-    expect(find.byType(Image), findsOneWidget);
-  });
-
-  testWidgets('submit requires consent', (t) async {
-    await pumpAdd(
-      t,
-      [validPhoto()],
-      [
-        const FaceFound([1.0, 2.0]),
-      ],
-    );
-    await t.enterText(find.byType(TextField), 'Ramesh');
-    await takePhoto(t);
-    expect(submitEnabled(t), isFalse);
-    await t.tap(find.text(consentText));
-    await t.pump();
-    expect(submitEnabled(t), isTrue);
-  });
-
-  testWidgets('whitespace name', (t) async {
-    await pumpAdd(
-      t,
-      [validPhoto()],
-      [
-        const FaceFound([1.0]),
-      ],
-    );
-    await t.enterText(find.byType(TextField), '   ');
-    await takePhoto(t);
-    await t.tap(find.text(consentText));
-    await t.pump();
-    expect(submitEnabled(t), isFalse);
-  });
-
-  testWidgets('submit saves', (t) async {
-    Camera.instance = FakeCamera([validPhoto()]);
-    FaceMatcher.instance = FakeFaceMatcher([
-      const FaceFound([1.0, 2.0]),
-    ]);
-    final fake = await pumpApp(
-      t,
-      const EmployeesScreen(user: user, site: site),
-    );
+  testWidgets('Add employee opens Register user', (t) async {
+    await pumpApp(t, const EmployeesScreen(user: user, site: site));
     await t.tap(find.byTooltip('Add employee'));
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), ' Ramesh ');
-    await takePhoto(t);
-    await t.tap(find.text(consentText));
-    await t.pump();
-    await t.tap(find.widgetWithText(FilledButton, 'Submit'));
-    await t.pumpAndSettle();
-    await t.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await t.pump();
-    expect(find.byType(EmployeesScreen), findsOneWidget);
-    expect(find.text('Ramesh'), findsOneWidget);
-    late QuerySnapshot<Map<String, dynamic>> q;
-    late QuerySnapshot<Map<String, dynamic>> ph;
-    await t.runAsync(() async {
-      q = await fake.collection('ATTENDANCE_employees').get();
-      ph = await fake.collection('ATTENDANCE_employeePhotos').get();
-    });
-    final d = q.docs.single.data();
-    expect(d['name'], 'Ramesh');
-    expect(d['faceEmbedding'], [1.0, 2.0]);
-    expect(d['embeddingModel'], 'fake-v1');
-    expect(d['consentGiven'], true);
-    expect(d['siteId'], 's1');
-    expect(ph.docs.single.id, q.docs.single.id);
-  });
-
-  testWidgets('double tap Submit creates one employee', (t) async {
-    Camera.instance = FakeCamera([validPhoto()]);
-    FaceMatcher.instance = FakeFaceMatcher([
-      const FaceFound([1.0]),
-    ]);
-    final fake = await pumpApp(
-      t,
-      const EmployeesScreen(user: user, site: site),
-    );
-    await t.tap(find.byTooltip('Add employee'));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), 'Ramesh');
-    await takePhoto(t);
-    await t.tap(find.text(consentText));
-    await t.pump();
-    final submit = find.widgetWithText(FilledButton, 'Submit');
-    final onPressed = t.widget<FilledButton>(submit).onPressed!;
-    onPressed();
-    onPressed();
-    await t.pumpAndSettle();
-    expect(find.byType(EmployeesScreen), findsOneWidget);
-    expect(find.byType(AddEmployeeScreen), findsNothing);
-    late QuerySnapshot<Map<String, dynamic>> q;
-    await t.runAsync(() async {
-      q = await fake.collection('ATTENDANCE_employees').get();
-    });
-    expect(q.docs.length, 1);
-  });
-
-  testWidgets('camera throwing shows message', (t) async {
-    Camera.instance = ThrowingCamera();
-    FaceMatcher.instance = FakeFaceMatcher();
-    await pumpApp(t, const AddEmployeeScreen(user: user, site: site));
-    await t.tap(find.text('Take photo'));
-    await t.pump();
-    await settle(t);
-    expect(find.text('Could not read photo, please retake'), findsOneWidget);
-    expect(submitEnabled(t), isFalse);
-  });
-
-  testWidgets('double tap Take photo opens camera once', (t) async {
-    await pumpAdd(
-      t,
-      [validPhoto()],
-      [
-        const FaceFound([1.0, 0.0]),
-      ],
-    );
-    final onPressed = t
-        .widget<OutlinedButton>(
-          find.widgetWithText(OutlinedButton, 'Take photo'),
-        )
-        .onPressed!;
-    onPressed();
-    onPressed();
-    await t.pump();
-    await settle(t);
-    expect((Camera.instance as FakeCamera).calls, 1);
-    expect(find.text('Retake photo'), findsOneWidget);
+    expect(find.byType(RegisterUserScreen), findsOneWidget);
   });
 
   group('manager', () {
@@ -336,9 +122,4 @@ void main() {
       expect(find.text('Lodha Park · Asha'), findsOneWidget);
     });
   });
-}
-
-class ThrowingCamera implements Camera {
-  @override
-  Future<Uint8List?> takePhoto() async => throw StateError('no permission');
 }

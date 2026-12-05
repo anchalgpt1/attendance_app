@@ -44,30 +44,6 @@ void main() {
     expect(sites.map((s) => s.name), ['alpha', 'Beta', 'gamma']);
   });
 
-  test('createEmployee writes both docs and photo round-trips', () async {
-    final photo = Uint8List.fromList([1, 2, 3, 255, 0]);
-    final id = repo
-        .createEmployee(
-          by: me,
-          site: site,
-          name: 'Ravi',
-          embedding: [0.5, 0.25],
-          embeddingModel: 'm1',
-          photo: photo,
-        )
-        .id;
-    // The write is fire-and-forget; let the fake apply the batch.
-    await Future<void>.delayed(Duration.zero);
-    final emp = await db.collection('ATTENDANCE_employees').doc(id).get();
-    expect(emp['consentGiven'], true);
-    expect(emp['siteId'], 's1');
-    expect(emp['createdByUid'], 'u1');
-    expect(await repo.getEmployeePhoto(id), photo);
-    expect(await repo.getEmployeePhoto('nope'), isNull);
-    final list = await repo.watchEmployees('s1').first;
-    expect(list.single.faceEmbedding, [0.5, 0.25]);
-  });
-
   test('markIn then markOut', () async {
     await repo.markIn(
       by: me,
@@ -169,12 +145,33 @@ void main() {
           .get();
       expect(c['employeeId'], id);
       expect(await repo.getEmployeePhoto(id), photo);
+      expect(await repo.getEmployeePhoto('nope'), isNull);
     });
 
     test('findEmployeeByCode', () async {
       final id = await register();
       expect((await repo.findEmployeeByCode('cc12'))!.id, id);
       expect(await repo.findEmployeeByCode('XX'), isNull);
+    });
+
+    test('codeOwnerId returns the code doc owner, even when stale', () async {
+      final id = await register();
+      expect(await repo.codeOwnerId(' cc 12 '), id);
+      expect(await repo.codeOwnerId('XX'), isNull);
+      final existing = (await repo.findEmployeeByCode('CC12'))!;
+      await repo.updateEmployee(
+        by: me,
+        existing: existing,
+        name: 'Ravi',
+        code: 'CC99',
+        embedding: [0.5],
+        embeddingModel: 'm1',
+        photo: photo,
+      );
+      // CC12 is stale: hidden from findEmployeeByCode, still owned by Ravi.
+      expect(await repo.findEmployeeByCode('CC12'), isNull);
+      expect(await repo.codeOwnerId('CC12'), id);
+      expect(await repo.codeOwnerId('CC99'), id);
     });
 
     test('updateEmployee moves the code and stales the old one', () async {

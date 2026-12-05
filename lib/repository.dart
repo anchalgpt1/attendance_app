@@ -100,33 +100,6 @@ class Repository {
     return list;
   }
 
-  /// Writes the employee and their reference photo in one batch. Returns the
-  /// new employee id immediately; [saved] is the un-awaited batch commit.
-  ({String id, Future<void> saved}) createEmployee({
-    required AppUser by,
-    required Site site,
-    required String name,
-    required List<double> embedding,
-    required String embeddingModel,
-    required Uint8List photo,
-  }) {
-    final ref = _employees.doc();
-    final batch = _db.batch();
-    batch.set(ref, {
-      'siteId': site.id,
-      'name': name,
-      'faceEmbedding': embedding,
-      'embeddingModel': embeddingModel,
-      'consentGiven': true,
-      'consentAt': FieldValue.serverTimestamp(),
-      'createdByUid': by.uid,
-      'createdByName': by.name,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-    batch.set(_photos.doc(ref.id), {'photo': Blob(photo)});
-    return (id: ref.id, saved: batch.commit());
-  }
-
   Stream<List<Employee>> watchAllEmployees() => _employees.snapshots().map((q) {
     final list = q.docs.map(Employee.fromDoc).toList();
     list.sort((a, b) => _byName(a.name, b.name));
@@ -149,6 +122,17 @@ class Repository {
     if (!e.exists) return null;
     final emp = Employee.fromDoc(e);
     return emp.employeeCode == key ? emp : null;
+  }
+
+  /// The `employeeId` stored in `employeeCodes/{code}`, or null if the code
+  /// was never used. Unlike [findEmployeeByCode] this includes stale codes: a
+  /// code stays reserved to its worker even after they change code.
+  Future<String?> codeOwnerId(String code, {bool serverOnly = true}) async {
+    final key = normalizeCode(code);
+    if (key.isEmpty) return null;
+    final opts = serverOnly ? const GetOptions(source: Source.server) : null;
+    final c = await _codes.doc(key).get(opts);
+    return c.data()?['employeeId'] as String?;
   }
 
   /// Registers a worker (no site) with a unique code. Returns the new id
