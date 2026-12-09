@@ -129,11 +129,10 @@ class Amounts {
 
 final _amountPattern = RegExp(r'^\d+(\.\d{1,2})?$');
 
-/// Parses an amount box: blank is 0, otherwise a non-negative number with at
-/// most 2 decimals. Null when invalid.
+/// Parses an amount box: a non-negative number with at most 2 decimals.
+/// Null when blank or invalid (amounts are required).
 double? parseAmount(String raw) {
   final s = raw.trim();
-  if (s.isEmpty) return 0;
   return _amountPattern.hasMatch(s) ? double.parse(s) : null;
 }
 

@@ -92,7 +92,7 @@ checking the `role` on the person's `ATTENDANCE_users` document.
      **Retake photo**, or tap **Mark by code** and type the worker's code;
      **Mark In** / **Mark Out** works only when the code is this worker's.
 5. The first mark of the day is **In**; the second is **Out**, with the three
-   amounts (blank counts as 0). After that the day is complete. Photo or code
+   amounts (each box starts at 0 and must not be left empty). After that the day is complete. Photo or code
    is saved with each mark.
 
 **Making someone a manager**

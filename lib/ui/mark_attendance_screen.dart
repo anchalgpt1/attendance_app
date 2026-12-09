@@ -79,9 +79,10 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
 
   late final String _dayKey;
 
-  final _refreshments = TextEditingController();
-  final _dailyExpense = TextEditingController();
-  final _advance = TextEditingController();
+  // Amounts are required; they start at 0 so an untouched box saves 0.
+  final _refreshments = TextEditingController(text: '0');
+  final _dailyExpense = TextEditingController(text: '0');
+  final _advance = TextEditingController(text: '0');
   final _amountErrors = <TextEditingController>{};
 
   AttendanceAction get _action => nextAction(_day);
@@ -519,8 +520,17 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(
         labelText: label,
-        errorText: _amountErrors.contains(c) ? 'Enter a valid amount' : null,
+        errorText: !_amountErrors.contains(c)
+            ? null
+            : c.text.trim().isEmpty
+            ? 'Enter an amount'
+            : 'Enter a valid amount',
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      // Select the 0 on tap so typing replaces it.
+      onTap: () => c.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: c.text.length,
       ),
       onChanged: (_) {
         if (_amountErrors.remove(c)) setState(() {});

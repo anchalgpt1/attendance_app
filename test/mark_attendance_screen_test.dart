@@ -459,7 +459,24 @@ void main() {
     });
   }
 
-  testWidgets('code Mark Out with blank amounts saves 0.0', (t) async {
+  testWidgets('amount boxes start at 0', (t) async {
+    await pumpMark(t, todayDoc: markedIn());
+    for (final label in ['Refreshments', 'Daily expense', 'Advance']) {
+      expect(t.widget<TextField>(field(label)).controller!.text, '0');
+    }
+  });
+
+  testWidgets('a cleared amount is required and blocks Mark Out', (t) async {
+    final f = await pumpMark(t, faces: [matchFace], todayDoc: markedIn());
+    await tap(t, 'Take photo');
+    await t.enterText(field('Daily expense'), '');
+    await tap(t, 'Mark Out');
+    expect(find.text('Enter an amount'), findsOneWidget);
+    expect(spy.markOuts, 0);
+    expect((await doc(t, f))!['outAt'], isNull);
+  });
+
+  testWidgets('code Mark Out with default amounts saves 0.0', (t) async {
     final f = await pumpMark(t, faces: [otherFace], todayDoc: markedIn());
     await markByCode(t, 'cc5');
     await tap(t, 'Mark Out');

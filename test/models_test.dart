@@ -58,9 +58,10 @@ void main() {
     expect(const AppUser(uid: 'u', name: 'n', role: 'x').isManager, false);
   });
 
-  test('parseAmount: blank is 0, up to 2 decimals, never negative', () {
-    expect(parseAmount(''), 0);
-    expect(parseAmount('  '), 0);
+  test('parseAmount: required, up to 2 decimals, never negative', () {
+    expect(parseAmount(''), isNull);
+    expect(parseAmount('  '), isNull);
+    expect(parseAmount('0'), 0);
     expect(parseAmount('50'), 50);
     expect(parseAmount(' 12.5 '), 12.5);
     expect(parseAmount('0.25'), 0.25);
