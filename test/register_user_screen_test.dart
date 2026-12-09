@@ -223,44 +223,70 @@ void main() {
     expect(t.widget<TextField>(codeField).controller!.text, 'CC42');
   });
 
-  testWidgets('matched photo: Update re-registers the same worker', (t) async {
+  Future<void> seedRavi(WidgetTester t, FakeFirebaseFirestore fake) =>
+      seedWorker(
+        t,
+        fake,
+        id: 'r1',
+        name: 'Ravi',
+        code: 'CC1',
+        embedding: [1.0, 0.0],
+      );
+
+  void expectNoDialogButtons() {
+    expect(find.text('Update'), findsNothing);
+    expect(find.text('Different person'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+  }
+
+  testWidgets('same code as an existing worker is refused', (t) async {
     final fake = await pumpRegister(
       t,
       [validPhoto()],
       [
-        const FaceFound([1.0, 0.0]),
+        const FaceFound([0.0, 1.0]),
       ],
     );
-    await seedWorker(
-      t,
-      fake,
-      id: 'r1',
-      name: 'Ravi',
-      code: 'CC1',
-      embedding: [1.0, 0.0],
-    );
-    await t.enterText(nameField, 'Ravi');
-    await t.enterText(codeField, 'CC1');
-    await takePhoto(t);
-    expect(
-      find.text('Already registered as Ravi (CC1). Update their details?'),
-      findsOneWidget,
-    );
-    await t.tap(find.text('Update'));
-    await t.pumpAndSettle();
-    await t.enterText(nameField, 'Ravi K');
+    await seedRavi(t, fake);
+    await fillAndConsent(t, 'Someone Else', 'cc1');
     await tickConsent(t);
     await tapRegister(t);
 
-    final emps = await docs(t, fake, 'employees');
-    expect(emps.single.id, 'r1');
-    expect(emps.single['name'], 'Ravi K');
-    expect(emps.single['employeeCode'], 'CC1');
-    expect((await docs(t, fake, 'employeePhotos')).single.id, 'r1');
-    expect(host(t).result, 'r1');
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+    expect(find.byType(RegisterUserScreen), findsOneWidget);
+    expect((await docs(t, fake, 'employees')).single.id, 'r1');
+    expect((await docs(t, fake, 'employeeCodes')).single.id, 'CC1');
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+    expect(host(t).popped, isFalse);
+    expectNoDialogButtons();
   });
 
-  testWidgets('Update fills blank fields from the matched worker', (t) async {
+  testWidgets('a code the worker moved off is refused the same way', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([0.0, 1.0]),
+      ],
+    );
+    // Ravi moved from CC5 to CC1; CC5 stays reserved to him.
+    await seedRavi(t, fake);
+    await t.runAsync(
+      () => fake.collection('ATTENDANCE_employeeCodes').doc('CC5').set({
+        'employeeId': 'r1',
+      }),
+    );
+    await fillAndConsent(t, 'Ramesh', 'CC5');
+    await tickConsent(t);
+    await tapRegister(t);
+
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+    expect((await docs(t, fake, 'employees')).length, 1);
+    expect((await docs(t, fake, 'employeeCodes')).length, 2);
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+  });
+
+  testWidgets('photo match with the same name (loosely) is refused', (t) async {
     final fake = await pumpRegister(
       t,
       [validPhoto()],
@@ -268,22 +294,19 @@ void main() {
         const FaceFound([1.0, 0.0]),
       ],
     );
-    await seedWorker(
-      t,
-      fake,
-      id: 'r1',
-      name: 'Ravi',
-      code: 'CC1',
-      embedding: [1.0, 0.0],
-    );
-    await takePhoto(t);
-    await t.tap(find.text('Update'));
-    await t.pumpAndSettle();
-    expect(t.widget<TextField>(nameField).controller!.text, 'Ravi');
-    expect(t.widget<TextField>(codeField).controller!.text, 'CC1');
+    await seedRavi(t, fake);
+    await fillAndConsent(t, ' ravi  ', 'CC2');
+    await tickConsent(t);
+    await tapRegister(t);
+
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+    expect((await docs(t, fake, 'employees')).single.id, 'r1');
+    expect((await docs(t, fake, 'employeeCodes')).single.id, 'CC1');
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+    expectNoDialogButtons();
   });
 
-  testWidgets('matched photo: Different person creates a new worker', (
+  testWidgets('photo match with a different name registers a new worker', (
     t,
   ) async {
     final fake = await pumpRegister(
@@ -293,127 +316,35 @@ void main() {
         const FaceFound([1.0, 0.0]),
       ],
     );
-    await seedWorker(
-      t,
-      fake,
-      id: 'r1',
-      name: 'Ravi',
-      code: 'CC1',
-      embedding: [1.0, 0.0],
-    );
-    await fillAndConsent(t, 'Raju', 'CC2');
-    await t.tap(find.text('Different person'));
-    await t.pumpAndSettle();
+    await seedRavi(t, fake);
+    await fillAndConsent(t, 'Sunil', 'CC2');
+    expectNoDialogButtons();
     await tickConsent(t);
     await tapRegister(t);
 
     final emps = await docs(t, fake, 'employees');
     expect(emps.length, 2);
-    final raju = emps.singleWhere((d) => d.id != 'r1');
-    expect(raju['name'], 'Raju');
-    expect(raju['employeeCode'], 'CC2');
-    expect(emps.singleWhere((d) => d.id == 'r1')['name'], 'Ravi');
+    final sunil = emps.singleWhere((d) => d.id != 'r1');
+    expect(sunil['name'], 'Sunil');
+    expect(sunil['employeeCode'], 'CC2');
+    expect(host(t).result, sunil.id);
   });
 
-  testWidgets('code of another worker: Cancel writes nothing', (t) async {
+  testWidgets('no match and a new code registers', (t) async {
     final fake = await pumpRegister(
       t,
       [validPhoto()],
       [
-        const FaceFound([1.0, 0.0]),
+        const FaceFound([0.0, 1.0]),
       ],
     );
-    await seedWorker(
-      t,
-      fake,
-      id: 's1',
-      name: 'Sunil',
-      code: 'CC5',
-      embedding: [0.0, 1.0],
-    );
-    await fillAndConsent(t, 'Ramesh', 'cc5');
+    await seedRavi(t, fake);
+    await fillAndConsent(t, 'Ravi', 'CC2');
     await tickConsent(t);
     await tapRegister(t);
 
-    expect(
-      find.text('Already registered as Sunil (CC5). Update their details?'),
-      findsOneWidget,
-    );
-    await t.tap(find.text('Cancel'));
-    await t.pumpAndSettle();
-    expect(find.byType(RegisterUserScreen), findsOneWidget);
-    expect((await docs(t, fake, 'employees')).single.id, 's1');
-    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
-    expect(host(t).popped, isFalse);
-    expect(registerEnabled(t), isTrue);
-  });
-
-  testWidgets('code of a worker whose face no longer matches: Update '
-      're-registers them', (t) async {
-    final fake = await pumpRegister(
-      t,
-      [validPhoto()],
-      [
-        const FaceFound([1.0, 0.0]),
-      ],
-    );
-    await seedWorker(
-      t,
-      fake,
-      id: 's1',
-      name: 'Sunil',
-      code: 'CC5',
-      embedding: [0.0, 1.0],
-    );
-    await fillAndConsent(t, 'Sunil K', 'cc5');
-    await tickConsent(t);
-    await tapRegister(t);
-    await t.tap(find.text('Update'));
-    await t.pumpAndSettle();
-    await settle(t);
-    await t.pumpAndSettle();
-
-    final emps = await docs(t, fake, 'employees');
-    expect(emps.single.id, 's1');
-    expect(emps.single['name'], 'Sunil K');
-    expect(emps.single['faceEmbedding'], [1.0, 0.0]);
-    expect((await docs(t, fake, 'employeePhotos')).single.id, 's1');
-    expect(host(t).result, 's1');
-  });
-
-  testWidgets('stale code of another worker offers to update them', (t) async {
-    final fake = await pumpRegister(
-      t,
-      [validPhoto()],
-      [
-        const FaceFound([1.0, 0.0]),
-      ],
-    );
-    // Sunil moved from CC5 to CC6; CC5 stays reserved to him.
-    await seedWorker(
-      t,
-      fake,
-      id: 's1',
-      name: 'Sunil',
-      code: 'CC6',
-      embedding: [0.0, 1.0],
-    );
-    await t.runAsync(
-      () => fake.collection('ATTENDANCE_employeeCodes').doc('CC5').set({
-        'employeeId': 's1',
-      }),
-    );
-    await fillAndConsent(t, 'Ramesh', 'CC5');
-    await tickConsent(t);
-    await tapRegister(t);
-
-    expect(
-      find.text('Already registered as Sunil (CC6). Update their details?'),
-      findsOneWidget,
-    );
-    await t.tap(find.text('Cancel'));
-    await t.pumpAndSettle();
-    expect((await docs(t, fake, 'employees')).length, 1);
+    expect((await docs(t, fake, 'employees')).length, 2);
+    expect(find.byType(RegisterUserScreen), findsNothing);
   });
 
   testWidgets('code owned by an unknown worker is refused', (t) async {
@@ -432,7 +363,7 @@ void main() {
     await fillAndConsent(t, 'Ramesh', 'CC5');
     await tickConsent(t);
     await tapRegister(t);
-    expect(find.text('Code already used by CC5'), findsOneWidget);
+    expect(find.text('Already registered: CC5'), findsOneWidget);
     expect(await docs(t, fake, 'employees'), isEmpty);
   });
 
@@ -475,7 +406,7 @@ void main() {
     expect(await docs(t, fake, 'employees'), isEmpty);
   });
 
-  testWidgets('duplicate-face check waits for the employee list', (t) async {
+  testWidgets('Register waits for the employee list, then refuses', (t) async {
     final fake = await pumpRegister(
       t,
       [validPhoto()],
@@ -485,8 +416,9 @@ void main() {
     );
     final slow = SlowEmployeesRepository(fake);
     Repository.instance = slow;
-    await takePhoto(t);
-    // The list arrives after the photo was analysed.
+    await fillAndConsent(t, 'Ravi', 'CC2');
+    await tickConsent(t);
+    expect(registerEnabled(t), isFalse);
     slow.list.complete([
       const Employee(
         id: 'r1',
@@ -497,10 +429,10 @@ void main() {
       ),
     ]);
     await settle(t);
-    expect(
-      find.text('Already registered as Ravi (CC1). Update their details?'),
-      findsOneWidget,
-    );
+    expect(registerEnabled(t), isTrue);
+    await tapRegister(t);
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+    expect(await docs(t, fake, 'employees'), isEmpty);
   });
 
   testWidgets('offline: blocked with a message, nothing written', (t) async {

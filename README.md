@@ -40,7 +40,7 @@ All collection names start with `ATTENDANCE_`.
 |---|---|
 | `users/{uid}` | `name`, `role: "supervisor"` or `"manager"`, `createdAt` |
 | `sites/{siteId}` | `name`, `quotationNumber`, `city`, `createdByUid`, `createdByName`, `createdAt` |
-| `employees/{employeeId}` | `name`, `employeeCode`, `faceEmbedding`, `embeddingModel`, `consentGiven: true`, `consentAt`, `createdByUid`, `createdByName`, `createdAt`, and after a re-registration `updatedAt`, `updatedByUid`, `updatedByName` (no `siteId`: workers are not tied to a site) |
+| `employees/{employeeId}` | `name`, `employeeCode`, `faceEmbedding`, `embeddingModel`, `consentGiven: true`, `consentAt`, `createdByUid`, `createdByName`, `createdAt` (no `siteId`: workers are not tied to a site) |
 | `employeeCodes/{code}` | `employeeId`, `createdAt`. Looks up a worker from their code (upper case, no spaces). A code stays reserved to its worker even if they later change code. |
 | `employeePhotos/{employeeId}` | `photo` (JPEG bytes; separate so lists stay light) |
 | `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName` (the site where the worker was marked in), `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inMethod` (`photo` or `code`), `inScore` (photo only), then once marked out the same `out*` fields plus `refreshments`, `dailyExpense`, `advance` (amounts, 0 or more). Records made before this change have no method and count as photo. |
@@ -50,15 +50,14 @@ All collection names start with `ATTENDANCE_`.
 `inAt`/`outAt` are the phone's clock; `inServerAt`/`outServerAt` are server
 time, so a phone with a changed clock can be spotted. The rules allow creating
 records and adding the single mark-out; attendance cannot be edited or
-deleted from the app. Workers can be re-registered (name, code, photo), but
-never deleted.
+deleted from the app. Workers are never edited or deleted from the app.
 
 ## Supervisors and managers
 
 **Supervisors** register workers, mark attendance (In, Out, amounts) and
 register sites.
 
-**Managers** can also register and re-register workers, but cannot mark
+**Managers** can also register workers, but cannot mark
 anyone in or out and cannot create sites. They see **View attendance** on the
 home screen instead of **Mark attendance**. The security rules enforce this by
 checking the `role` on the person's `ATTENDANCE_users` document.
@@ -67,14 +66,12 @@ checking the `role` on the person's `ATTENDANCE_users` document.
 
 1. Enter the name and a unique employee code, take a photo, tick the consent
    box and tap **Register**.
-2. If the photo matches someone already registered, the app asks whether it
-   is the same person. **Update** re-registers them (new name, code or photo);
-   **Different person** carries on with a new registration.
-3. If the code already belongs to another worker (for example one whose face
-   no longer matches), the app shows that worker's registered photo, name and
-   code: **Update** re-registers them with the new photo; **Cancel** goes
-   back. A worker may go back to a code they used before.
-4. Codes may contain only letters, numbers, `-` and `_`.
+2. If the code already belongs to a worker (including a code they used
+   before), or the photo matches a registered worker with the same name
+   (ignoring case and extra spaces), the app refuses with "Already registered:
+   <name> (<code>)" and saves nothing. There is no way to update an existing
+   worker. A photo match with a different name does not block.
+3. Codes may contain only letters, numbers, `-` and `_`.
 
 **Marking attendance (supervisor)**
 
@@ -196,8 +193,8 @@ Stored face embeddings are tied to the crop and model that made them
 (`embeddingModel`, currently `mobilefacenet-v1-sq20`). If the face crop or the
 model is changed, bump `modelId` in `lib/face/tflite_face_matcher.dart`;
 workers registered before the change then no longer match a photo. Mark them
-by code, and re-register them: **Register user**, type their code, take a
-photo, and tap **Update** when their registered photo is shown.
+by code; the app cannot re-register them (an already-registered worker is
+refused).
 
 ## Before going live
 

@@ -163,44 +163,10 @@ void main() {
       expect(list.single.employeeCode, 'CC12');
     });
 
-    test('codeOwnerId returns the code doc owner, even when stale', () async {
+    test('codeOwnerId returns the code doc owner', () async {
       final id = await register();
       expect(await repo.codeOwnerId(' cc 12 '), id);
       expect(await repo.codeOwnerId('XX'), isNull);
-      final existing = (await repo.watchAllEmployees().first).single;
-      await repo.updateEmployee(
-        by: me,
-        existing: existing,
-        name: 'Ravi',
-        code: 'CC99',
-        embedding: [0.5],
-        embeddingModel: 'm1',
-        photo: photo,
-      );
-      // CC12 is stale (Ravi's code is now CC99) but still owned by Ravi.
-      expect(await repo.codeOwnerId('CC12'), id);
-      expect(await repo.codeOwnerId('CC99'), id);
-    });
-
-    test('updateEmployee moves the code and stales the old one', () async {
-      final id = await register();
-      final existing = (await repo.watchAllEmployees().first).single;
-      await repo.updateEmployee(
-        by: me,
-        existing: existing,
-        name: 'Ravi K',
-        code: 'cc99',
-        embedding: [0.9],
-        embeddingModel: 'm2',
-        photo: Uint8List.fromList([7]),
-      );
-      final e = (await repo.watchAllEmployees().first).single;
-      expect(e.id, id);
-      expect(e.name, 'Ravi K');
-      expect(e.employeeCode, 'CC99');
-      expect(e.faceEmbedding, [0.9]);
-      expect(await repo.codeOwnerId('CC99'), id);
-      expect(await repo.getEmployeePhoto(id), Uint8List.fromList([7]));
     });
 
     test('watchAllEmployees sorts by name', () async {

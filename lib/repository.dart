@@ -146,36 +146,6 @@ class Repository {
     return (id: ref.id, saved: batch.commit());
   }
 
-  Future<void> updateEmployee({
-    required AppUser by,
-    required Employee existing,
-    required String name,
-    required String code,
-    required List<double> embedding,
-    required String embeddingModel,
-    required Uint8List photo,
-  }) {
-    final key = normalizeCode(code);
-    final batch = _db.batch();
-    batch.update(_employees.doc(existing.id), {
-      'name': name,
-      'employeeCode': key,
-      'faceEmbedding': embedding,
-      'embeddingModel': embeddingModel,
-      'updatedByUid': by.uid,
-      'updatedByName': by.name,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    batch.set(_photos.doc(existing.id), {'photo': Blob(photo)});
-    if (key != existing.employeeCode) {
-      batch.set(_codes.doc(key), {
-        'employeeId': existing.id,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    }
-    return batch.commit();
-  }
-
   Future<Uint8List?> getEmployeePhoto(String employeeId) async {
     final d = await _photos.doc(employeeId).get();
     return (d.data()?['photo'] as Blob?)?.bytes;

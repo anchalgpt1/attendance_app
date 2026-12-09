@@ -9,9 +9,9 @@ import '../photo.dart';
 import '../repository.dart';
 import 'common.dart';
 
-/// Registers a worker (name, code, photo, consent), or re-registers an
-/// existing one whose face matches or whose code is typed. Pops with the
-/// saved employee's id.
+/// Registers a worker (name, code, photo, consent). Refuses a worker who is
+/// already registered (same code, or same photo and same name). Pops with
+/// the new employee's id.
 class RegisterUserScreen extends StatefulWidget {
   const RegisterUserScreen({super.key, required this.user, this.initialCode});
 
@@ -28,9 +28,6 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
   Uint8List? _photo;
   List<double>? _embedding;
 
-  /// The worker being re-registered, after tapping Update on a face match.
-  /// (Update on a typed code saves straight away.)
-  Employee? _existing;
   String? _photoError;
   String? _codeError;
   bool _analysing = false;
@@ -72,7 +69,6 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
         _photoError = null;
         _photo = null;
         _embedding = null;
-        _existing = null;
       });
       final prepared = await preparePhoto(raw);
       final result = await FaceMatcher.instance.analyze(prepared);
@@ -90,7 +86,7 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
     }
     // Still busy while the worker list loads, so Register cannot be tapped
     // before the already-registered check.
-    final employees = embedding == null ? null : await _allEmployees();
+    if (embedding != null) await _allEmployees();
     if (!mounted) return;
     setState(() {
       _analysing = false;
@@ -98,9 +94,6 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
       _embedding = embedding;
       _photoError = error;
     });
-    if (embedding != null && employees != null) {
-      await _checkAlreadyRegistered(embedding, employees);
-    }
   }
 
   /// Every worker, waiting for the first (possibly cached) list so a fast
@@ -114,34 +107,12 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
     }
   }
 
-  Future<bool?> _askUpdate(Employee employee, {required String cancelLabel}) =>
-      showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _AlreadyRegisteredDialog(
-          employee: employee,
-          cancelLabel: cancelLabel,
-        ),
-      );
+  static String _normalizeName(String name) =>
+      name.trim().split(RegExp(r'\s+')).join(' ').toLowerCase();
 
-  Future<void> _checkAlreadyRegistered(
-    List<double> embedding,
-    List<Employee> employees,
-  ) async {
-    final match = searchFaces(
-      employees: employees,
-      probe: embedding,
-      modelId: FaceMatcher.instance.modelId,
-    ).employee;
-    if (match == null) return;
-    final update = await _askUpdate(match, cancelLabel: 'Different person');
-    if (!mounted || update != true) return;
-    setState(() {
-      _existing = match;
-      if (_name.text.trim().isEmpty) _name.text = match.name;
-      if (normalizeCode(_code.text).isEmpty) _code.text = match.employeeCode;
-    });
-  }
+  static String _alreadyRegistered(Employee e) => e.employeeCode.isEmpty
+      ? 'Already registered: ${e.name}'
+      : 'Already registered: ${e.name} (${e.employeeCode})';
 
   Future<void> _register() async {
     if (_submitting) return;
@@ -150,7 +121,6 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
       _codeError = null;
     });
     final code = normalizeCode(_code.text);
-    var existing = _existing;
     final String? owner;
     try {
       owner = await Repository.instance.codeOwnerId(code);
@@ -165,57 +135,45 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
       setState(() => _submitting = false);
       return;
     }
+    final employees = await _allEmployees();
     if (!mounted) return;
-    if (owner != null && owner != existing?.id) {
-      // The code is another worker's, e.g. one whose face no longer matches:
-      // show who it belongs to and offer to re-register them.
-      final ownerEmployee = (await _allEmployees())
-          ?.where((e) => e.id == owner)
-          .firstOrNull;
-      if (!mounted) return;
-      if (ownerEmployee == null) {
-        setState(() {
-          _codeError = 'Code already used by $code';
-          _submitting = false;
-        });
-        return;
+
+    String? refusal;
+    if (owner != null) {
+      final ownerEmployee = employees?.where((e) => e.id == owner).firstOrNull;
+      refusal = ownerEmployee == null
+          ? 'Already registered: $code'
+          : _alreadyRegistered(ownerEmployee);
+    } else if (employees != null) {
+      final match = searchFaces(
+        employees: employees,
+        probe: _embedding!,
+        modelId: FaceMatcher.instance.modelId,
+      ).employee;
+      if (match != null &&
+          _normalizeName(match.name) == _normalizeName(_name.text)) {
+        refusal = _alreadyRegistered(match);
       }
-      final update = await _askUpdate(ownerEmployee, cancelLabel: 'Cancel');
-      if (!mounted) return;
-      if (update != true) {
-        setState(() => _submitting = false);
-        return;
-      }
-      existing = ownerEmployee;
+    }
+    if (refusal != null) {
+      setState(() {
+        _codeError = refusal;
+        _submitting = false;
+      });
+      return;
     }
 
     final messenger = ScaffoldMessenger.of(context);
-    final repo = Repository.instance;
-    final String id;
-    final Future<void> saved;
-    if (existing == null) {
-      final r = repo.registerEmployee(
-        by: widget.user,
-        name: _name.text.trim(),
-        code: code,
-        embedding: _embedding!,
-        embeddingModel: FaceMatcher.instance.modelId,
-        photo: _photo!,
-      );
-      id = r.id;
-      saved = r.saved;
-    } else {
-      id = existing.id;
-      saved = repo.updateEmployee(
-        by: widget.user,
-        existing: existing,
-        name: _name.text.trim(),
-        code: code,
-        embedding: _embedding!,
-        embeddingModel: FaceMatcher.instance.modelId,
-        photo: _photo!,
-      );
-    }
+    final r = Repository.instance.registerEmployee(
+      by: widget.user,
+      name: _name.text.trim(),
+      code: code,
+      embedding: _embedding!,
+      embeddingModel: FaceMatcher.instance.modelId,
+      photo: _photo!,
+    );
+    final id = r.id;
+    final saved = r.saved;
     saved.catchError((Object e) {
       messenger.showSnackBar(
         SnackBar(content: Text('Could not save employee: $e')),
@@ -261,14 +219,6 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
               onChanged: (_) => setState(() => _codeError = null),
             ),
             const SizedBox(height: 16),
-            if (_existing != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Updating ${_existing!.name} (${_existing!.employeeCode})',
-                  textAlign: TextAlign.center,
-                ),
-              ),
             if (_photo != null)
               Center(
                 child: ClipRRect(
@@ -313,66 +263,6 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Shows the worker's registered photo, name and code. Pops true for
-/// Update, false for [cancelLabel].
-class _AlreadyRegisteredDialog extends StatelessWidget {
-  const _AlreadyRegisteredDialog({
-    required this.employee,
-    required this.cancelLabel,
-  });
-
-  final Employee employee;
-  final String cancelLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final placeholder = Icon(
-      Icons.person_outline,
-      size: 96,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    );
-    return AlertDialog(
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FutureBuilder<Uint8List?>(
-            future: Repository.instance.getEmployeePhoto(employee.id),
-            builder: (context, snap) {
-              final bytes = snap.data;
-              if (bytes == null) return placeholder;
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(
-                  bytes,
-                  height: 160,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => placeholder,
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Already registered as ${employee.name} '
-            '(${employee.employeeCode}). Update their details?',
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(cancelLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Update'),
-        ),
-      ],
     );
   }
 }
