@@ -30,6 +30,10 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
 
   String? _photoError;
   String? _codeError;
+
+  /// Refusal shown above the Register button (photo + name match, or the
+  /// worker list could not be read).
+  String? _submitError;
   bool _analysing = false;
   bool _consent = false;
   bool _submitting = false;
@@ -84,8 +88,8 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
     } catch (_) {
       error = 'Could not read photo, please retake';
     }
-    // Still busy while the worker list loads, so Register cannot be tapped
-    // before the already-registered check.
+    // Still busy until the worker list has loaded (and is cached), so
+    // Register cannot be tapped before the list is available for its check.
     if (embedding != null) await _allEmployees();
     if (!mounted) return;
     setState(() {
@@ -119,6 +123,7 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
     setState(() {
       _submitting = true;
       _codeError = null;
+      _submitError = null;
     });
     final code = normalizeCode(_code.text);
     final String? owner;
@@ -138,26 +143,39 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
     final employees = await _allEmployees();
     if (!mounted) return;
 
-    String? refusal;
-    if (owner != null) {
-      final ownerEmployee = employees?.where((e) => e.id == owner).firstOrNull;
-      refusal = ownerEmployee == null
-          ? 'Already registered: $code'
-          : _alreadyRegistered(ownerEmployee);
-    } else if (employees != null) {
-      final match = searchFaces(
-        employees: employees,
-        probe: _embedding!,
-        modelId: FaceMatcher.instance.modelId,
-      ).employee;
-      if (match != null &&
-          _normalizeName(match.name) == _normalizeName(_name.text)) {
-        refusal = _alreadyRegistered(match);
-      }
-    }
-    if (refusal != null) {
+    if (employees == null) {
       setState(() {
-        _codeError = refusal;
+        _submitError = 'Could not check registered workers, try again';
+        _submitting = false;
+      });
+      return;
+    }
+
+    if (owner != null) {
+      final ownerEmployee = employees.where((e) => e.id == owner).firstOrNull;
+      setState(() {
+        _codeError = ownerEmployee == null
+            ? 'Already registered: $code'
+            : _alreadyRegistered(ownerEmployee);
+        _submitting = false;
+      });
+      return;
+    }
+    final name = _normalizeName(_name.text);
+    final twin = employees
+        .where(
+          (e) =>
+              _normalizeName(e.name) == name &&
+              compareFaces(
+                employee: e,
+                probe: _embedding!,
+                modelId: FaceMatcher.instance.modelId,
+              ) is Matched,
+        )
+        .firstOrNull;
+    if (twin != null) {
+      setState(() {
+        _submitError = _alreadyRegistered(twin);
         _submitting = false;
       });
       return;
@@ -206,7 +224,7 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
               controller: _name,
               textCapitalization: TextCapitalization.words,
               decoration: _decoration('Employee name'),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _submitError = null),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -256,6 +274,15 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
               ),
             ),
             const SizedBox(height: 8),
+            if (_submitError != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  _submitError!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             FilledButton(
               onPressed: _valid ? _register : null,
               child: const Text('Register'),

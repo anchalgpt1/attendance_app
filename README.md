@@ -40,7 +40,7 @@ All collection names start with `ATTENDANCE_`.
 |---|---|
 | `users/{uid}` | `name`, `role: "supervisor"` or `"manager"`, `createdAt` |
 | `sites/{siteId}` | `name`, `quotationNumber`, `city`, `createdByUid`, `createdByName`, `createdAt` |
-| `employees/{employeeId}` | `name`, `employeeCode`, `faceEmbedding`, `embeddingModel`, `consentGiven: true`, `consentAt`, `createdByUid`, `createdByName`, `createdAt` (no `siteId`: workers are not tied to a site) |
+| `employees/{employeeId}` | `name`, `employeeCode`, `faceEmbedding`, `embeddingModel`, `consentGiven: true`, `consentAt`, `createdByUid`, `createdByName`, `createdAt` (older records may also have `updatedAt`, `updatedByUid`, `updatedByName`) (no `siteId`: workers are not tied to a site) |
 | `employeeCodes/{code}` | `employeeId`, `createdAt`. Looks up a worker from their code (upper case, no spaces). A code stays reserved to its worker even if they later change code. |
 | `employeePhotos/{employeeId}` | `photo` (JPEG bytes; separate so lists stay light) |
 | `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName` (the site where the worker was marked in), `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inMethod` (`photo` or `code`), `inScore` (photo only), then once marked out the same `out*` fields plus `refreshments`, `dailyExpense`, `advance` (amounts, 0 or more). Records made before this change have no method and count as photo. |

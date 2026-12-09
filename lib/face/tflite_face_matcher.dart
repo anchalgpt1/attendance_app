@@ -23,8 +23,8 @@ class TfliteFaceMatcher implements FaceMatcher {
 
   @override
   /// Bump the suffix whenever the crop or model changes: embeddings made
-  /// differently are then reported as IncompatibleModel and the worker has
-  /// to be re-registered (Register user, their code, Update).
+  /// differently are then reported as IncompatibleModel; such workers use
+  /// Mark by code (the app cannot re-register them).
   String get modelId => 'mobilefacenet-v1-sq20';
 
   @override

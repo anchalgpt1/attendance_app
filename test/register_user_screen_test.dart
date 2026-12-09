@@ -166,6 +166,14 @@ class SlowEmployeesRepository extends Repository {
   Stream<List<Employee>> watchAllEmployees() => list.future.asStream();
 }
 
+class ErrorEmployeesRepository extends Repository {
+  ErrorEmployeesRepository(super.db);
+
+  @override
+  Stream<List<Employee>> watchAllEmployees() =>
+      Stream.error(StateError('no list'));
+}
+
 class ThrowingCamera implements Camera {
   @override
   Future<Uint8List?> takePhoto() async => throw StateError('no permission');
@@ -365,6 +373,8 @@ void main() {
     await tapRegister(t);
     expect(find.text('Already registered: CC5'), findsOneWidget);
     expect(await docs(t, fake, 'employees'), isEmpty);
+    expect((await docs(t, fake, 'employeeCodes')).single.id, 'CC5');
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
   });
 
   testWidgets('code with invalid characters is rejected', (t) async {
@@ -433,6 +443,68 @@ void main() {
     await tapRegister(t);
     expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
     expect(await docs(t, fake, 'employees'), isEmpty);
+    expect(await docs(t, fake, 'employeeCodes'), isEmpty);
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+  });
+
+  testWidgets('a higher-scoring look-alike does not hide a same-name worker', (
+    t,
+  ) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+      ],
+    );
+    await seedWorker(
+      t,
+      fake,
+      id: 's1',
+      name: 'Sunil',
+      code: 'CC2',
+      embedding: [1.0, 0.0],
+    );
+    await seedWorker(
+      t,
+      fake,
+      id: 'r1',
+      name: 'Ravi',
+      code: 'CC1',
+      embedding: [1.0, 0.3],
+    );
+    await fillAndConsent(t, 'Ravi', 'CC3');
+    await tickConsent(t);
+    await tapRegister(t);
+
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+    expect((await docs(t, fake, 'employees')).length, 2);
+    expect((await docs(t, fake, 'employeeCodes')).length, 2);
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+  });
+
+  testWidgets('unreadable worker list: nothing registered', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+      ],
+    );
+    Repository.instance = ErrorEmployeesRepository(fake);
+    await fillAndConsent(t, 'Ravi', 'CC3');
+    await tickConsent(t);
+    await tapRegister(t);
+
+    expect(
+      find.text('Could not check registered workers, try again'),
+      findsOneWidget,
+    );
+    expect(find.byType(RegisterUserScreen), findsOneWidget);
+    expect(await docs(t, fake, 'employees'), isEmpty);
+    expect(await docs(t, fake, 'employeeCodes'), isEmpty);
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+    expect(registerEnabled(t), isTrue);
   });
 
   testWidgets('offline: blocked with a message, nothing written', (t) async {
