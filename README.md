@@ -45,7 +45,8 @@ All collection names start with `ATTENDANCE_`.
 | `employeeCodes/{code}` | `employeeId`, `createdAt`. Looks up a worker from their code (upper case, no spaces). A code stays reserved to its worker even if they later change code. |
 | `employeePhotos/{employeeId}` | `photo` (JPEG bytes; separate so lists stay light) |
 | `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName` (the site where the worker was marked in), `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inMethod` (`photo` or `code`), `inScore` (photo only), then once marked out the same `out*` fields plus `refreshments`, `dailyExpense`, `advance` (amounts, 0 or more). Records made before this change have no method and count as photo. |
-| `photoMismatches/{autoId}` | `action` (`identify` for new records; older `in`/`out`), `reason` (`noMatch` = the photo matched nobody, `rejected` = the supervisor tapped "Not the correct user"), `employeeId`, `employeeName` (blank for `noMatch`), `siteId`, `siteName`, `quotationNumber`, `supervisorUid`, `supervisorName`, `attemptedAt`, `serverAt`, `score`, `photo` |
+| `siteWorkers/{siteId}_{employeeId}` | `siteId`, `employeeId`, `employeeName`, `employeeCode`, `addedByUid`, `addedByName`, `addedAt`. A worker on a site's list; created once, never edited or deleted. **Republish the rules** for this collection. |
+| `photoMismatches/{autoId}` | `action` (`in`/`out` for a failed mark-in/out match, with `threshold`; `identify` on older records), `reason` (`noMatch` = the photo matched nobody, `rejected` = the supervisor tapped "Not the correct user"), `employeeId`, `employeeName` (blank for `noMatch`), `siteId`, `siteName`, `quotationNumber`, `supervisorUid`, `supervisorName`, `attemptedAt`, `serverAt`, `score`, `photo` |
 
 `inAt`/`outAt` are the phone's clock; `inServerAt`/`outServerAt` are server
 time, so a phone with a changed clock can be spotted. The rules allow creating

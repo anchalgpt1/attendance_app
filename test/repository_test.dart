@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:attendance_app/face/face_matcher.dart';
 import 'package:attendance_app/models.dart';
 import 'package:attendance_app/repository.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -13,11 +14,13 @@ const site = Site(
   quotationNumber: 'Q-1',
   city: 'Pune',
 );
+const siteA = Site(id: 'sA', name: 'A', quotationNumber: 'q', city: 'c');
 const worker = Employee(
   id: 'e1',
   name: 'Ravi',
   faceEmbedding: [0.1, 0.2],
   embeddingModel: 'm1',
+  employeeCode: 'R1',
 );
 
 void main() {
@@ -270,6 +273,73 @@ void main() {
     expect(d.dailyExpense, 0);
     expect(d.advance, 0);
     expect(d.siteName, '');
+  });
+
+  test('addWorkerToSite writes the site worker record', () async {
+    await repo.addWorkerToSite(by: me, site: siteA, employee: worker);
+    final d = await db.collection('ATTENDANCE_siteWorkers').doc('sA_e1').get();
+    expect(d.data()!.keys.toSet(), {
+      'siteId',
+      'employeeId',
+      'employeeName',
+      'employeeCode',
+      'addedByUid',
+      'addedByName',
+      'addedAt',
+    });
+    expect(d['siteId'], 'sA');
+    expect(d['employeeId'], 'e1');
+    expect(d['employeeName'], 'Ravi');
+    expect(d['employeeCode'], 'R1');
+    expect(d['addedByUid'], 'u1');
+    expect(d['addedByName'], 'Sam');
+  });
+
+  test('watchSiteWorkers returns only that site', () async {
+    await repo.addWorkerToSite(by: me, site: siteA, employee: worker);
+    await repo.addWorkerToSite(
+      by: me,
+      site: const Site(id: 'sB', name: 'B', quotationNumber: 'q', city: 'c'),
+      employee: worker,
+    );
+    final list = await repo.watchSiteWorkers('sA').first;
+    expect(list.map((w) => w.siteId), ['sA']);
+    expect(list.single.employeeId, 'e1');
+    expect(list.single.addedAt, isNotNull);
+  });
+
+  test('adding the same worker twice leaves one doc, unchanged', () async {
+    await repo.addWorkerToSite(by: me, site: siteA, employee: worker);
+    final first = await db.collection('ATTENDANCE_siteWorkers').get();
+    final by2 = const AppUser(uid: 'u2', name: 'Other', role: 'supervisor');
+    await repo.addWorkerToSite(by: by2, site: siteA, employee: worker);
+    final q = await db.collection('ATTENDANCE_siteWorkers').get();
+    expect(q.docs, hasLength(1));
+    expect(q.docs.single['addedByUid'], first.docs.single['addedByUid']);
+  });
+
+  test('recordMismatch for mark out', () async {
+    await repo.recordMismatch(
+      action: AttendanceAction.markOut,
+      by: me,
+      site: site,
+      employee: worker,
+      at: DateTime(2026, 11, 29, 9),
+      score: 0.3,
+      photo: Uint8List.fromList([1]),
+    );
+    final q = await db.collection('ATTENDANCE_photoMismatches').get();
+    final d = q.docs.single.data();
+    expect(d['action'], 'out');
+    expect(d['employeeId'], 'e1');
+    expect(d['employeeName'], 'Ravi');
+    expect(d['siteId'], 's1');
+    expect(d['siteName'], 'Tower');
+    expect(d['quotationNumber'], 'Q-1');
+    expect(d['supervisorUid'], 'u1');
+    expect(d['score'], 0.3);
+    expect(d['threshold'], matchThreshold);
+    expect(d['photo'], isNotNull);
   });
 
   test('recordIdentifyMismatch with no employee', () async {

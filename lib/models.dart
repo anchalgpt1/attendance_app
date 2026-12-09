@@ -206,3 +206,25 @@ AttendanceAction nextAction(AttendanceDay? day) {
   if (day!.outAt == null) return AttendanceAction.markOut;
   return AttendanceAction.complete;
 }
+
+/// A worker added to a site's list.
+class SiteWorker {
+  const SiteWorker({
+    required this.siteId,
+    required this.employeeId,
+    this.addedAt,
+  });
+
+  final String siteId;
+  final String employeeId;
+  final DateTime? addedAt;
+
+  factory SiteWorker.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? const {};
+    return SiteWorker(
+      siteId: m['siteId'] as String? ?? '',
+      employeeId: m['employeeId'] as String? ?? '',
+      addedAt: (m['addedAt'] as Timestamp?)?.toDate(),
+    );
+  }
+}

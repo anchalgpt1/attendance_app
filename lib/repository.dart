@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'face/face_matcher.dart';
 import 'models.dart';
 
 /// All Firestore access.
@@ -10,6 +11,7 @@ import 'models.dart';
 /// can be shared with other apps); see the design spec, section 9, for fields:
 /// * `users/{uid}`, `sites/{id}`, `employees/{id}`, `employeePhotos/{id}`
 /// * `attendance/{employeeId}_{yyyy-MM-dd}` - one worker's day
+/// * `siteWorkers/{siteId}_{employeeId}` - a worker on a site's list
 /// * `photoMismatches/{autoId}` - audit of failed face matches
 ///
 /// `inAt` / `outAt` are the device's clock so they show immediately, even
@@ -36,6 +38,8 @@ class Repository {
   CollectionReference<Map<String, dynamic>> get _codes => _col('employeeCodes');
   CollectionReference<Map<String, dynamic>> get _attendance =>
       _col('attendance');
+  CollectionReference<Map<String, dynamic>> get _siteWorkers =>
+      _col('siteWorkers');
   CollectionReference<Map<String, dynamic>> get _mismatches =>
       _col('photoMismatches');
 
@@ -323,6 +327,61 @@ class Repository {
     'attemptedAt': Timestamp.fromDate(at),
     'serverAt': FieldValue.serverTimestamp(),
     'score': score,
+    'photo': Blob(photo),
+  });
+
+  Stream<List<SiteWorker>> watchSiteWorkers(String siteId) => _siteWorkers
+      .where('siteId', isEqualTo: siteId)
+      .snapshots()
+      .map((q) => q.docs.map(SiteWorker.fromDoc).toList());
+
+  /// Adds [employee] to [site]'s list. Callers do not await it. A worker
+  /// already on the list is skipped (the rules deny an overwrite), judged
+  /// from the local cache.
+  Future<void> addWorkerToSite({
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+  }) async {
+    final ref = _siteWorkers.doc('${site.id}_${employee.id}');
+    try {
+      if ((await ref.get()).exists) return;
+    } catch (_) {
+      // Unreadable (offline, no cache): try the write anyway.
+    }
+    await ref.set({
+      'siteId': site.id,
+      'employeeId': employee.id,
+      'employeeName': employee.name,
+      'employeeCode': employee.employeeCode,
+      'addedByUid': by.uid,
+      'addedByName': by.name,
+      'addedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Audit of a face match that failed or was rejected on mark in / out.
+  Future<void> recordMismatch({
+    required AttendanceAction action,
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+    required DateTime at,
+    required double score,
+    required Uint8List photo,
+  }) => _mismatches.add({
+    'action': action == AttendanceAction.markOut ? 'out' : 'in',
+    'employeeId': employee.id,
+    'employeeName': employee.name,
+    'siteId': site.id,
+    'siteName': site.name,
+    'quotationNumber': site.quotationNumber,
+    'supervisorUid': by.uid,
+    'supervisorName': by.name,
+    'attemptedAt': Timestamp.fromDate(at),
+    'serverAt': FieldValue.serverTimestamp(),
+    'score': score,
+    'threshold': matchThreshold,
     'photo': Blob(photo),
   });
 }

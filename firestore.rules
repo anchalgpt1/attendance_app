@@ -132,6 +132,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ATTENDANCE_siteWorkers/{siteId}_{employeeId}: a worker on a site's list.
+    // Created once; never edited or removed.
+    match /ATTENDANCE_siteWorkers/{id} {
+      allow read: if signedIn();
+      allow create: if isSupervisor()
+        && id == request.resource.data.siteId + '_' + request.resource.data.employeeId
+        && request.resource.data.addedByUid == request.auth.uid
+        && request.resource.data.addedAt == request.time
+        && exists(/databases/$(database)/documents/ATTENDANCE_employees/$(request.resource.data.employeeId))
+        && exists(/databases/$(database)/documents/ATTENDANCE_sites/$(request.resource.data.siteId))
+        && request.resource.data.keys().hasOnly(
+            ['siteId', 'employeeId', 'employeeName', 'employeeCode',
+             'addedByUid', 'addedByName', 'addedAt']);
+      allow update, delete: if false;
+    }
+
     // ATTENDANCE_attendance/{employeeId}_{yyyy-MM-dd}: one worker's day.
     match /ATTENDANCE_attendance/{attendanceId} {
       allow read: if signedIn();
