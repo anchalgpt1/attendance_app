@@ -63,9 +63,14 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
     _watchToday();
   }
 
+  /// Managers see this site's marks. Supervisors see every site's, so a
+  /// listed worker marked in at another site is not shown as Not marked.
   void _watchToday() {
     _dayKey = dateKey(widget.now());
-    _days = Repository.instance.watchSiteDay(widget.site.id, _dayKey);
+    final repo = Repository.instance;
+    _days = widget.user.isManager
+        ? repo.watchSiteDay(widget.site.id, _dayKey)
+        : repo.watchDay(_dayKey);
   }
 
   /// Switches to the new day's list if midnight passed.
@@ -257,7 +262,7 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
                 // No status until today's attendance has loaded.
                 days == null || daysSnap.hasError
                     ? _label(e)
-                    : '${_label(e)} · ${todayStatus(days[e.id])}',
+                    : '${_label(e)} · ${_status(days[e.id])}',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openWorker(e),
@@ -265,6 +270,16 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
           ),
         ),
     ];
+  }
+
+  /// Today's status, naming the site when the worker was marked elsewhere.
+  String _status(AttendanceDay? day) {
+    final status = todayStatus(day);
+    if (day == null || day.siteId.isEmpty || day.siteId == widget.site.id) {
+      return status;
+    }
+    final where = day.siteName.isEmpty ? 'another site' : day.siteName;
+    return '$status at $where';
   }
 
   /// Registered workers not on the site whose name or code contains the

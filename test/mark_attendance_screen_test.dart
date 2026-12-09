@@ -128,6 +128,12 @@ class NoPhotoRepository extends SpyRepository {
       throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
 }
 
+class _ThrowingFaceMatcher extends FakeFaceMatcher {
+  @override
+  Future<FaceResult> analyze(Uint8List preparedJpeg) async =>
+      throw StateError('model failed');
+}
+
 const offlinePhotoNotice =
     'Registered photo not available offline — confirm name and code with the worker';
 
@@ -310,6 +316,27 @@ void main() {
     expect(find.text('More than one face'), findsOneWidget);
     expect(find.text('Mark by code'), findsNothing);
     expect(enabled(t, 'Mark In'), isFalse);
+    expect(await mismatches(t, f), isEmpty);
+  });
+
+  testWidgets('could not read photo: Mark by code works with the right code', (
+    t,
+  ) async {
+    final f = await pumpMark(t, faces: [matchFace]);
+    FaceMatcher.instance = _ThrowingFaceMatcher();
+    await tap(t, 'Take photo');
+    expect(find.text('Could not read photo, please retake'), findsOneWidget);
+    expect(enabled(t, 'Mark In'), isFalse);
+    await tap(t, 'Mark by code');
+    await t.enterText(codeField(), 'CC6');
+    await t.pump();
+    expect(find.text('Code does not match this worker'), findsOneWidget);
+    expect(enabled(t, 'Mark In'), isFalse);
+    await t.enterText(codeField(), 'cc5');
+    await t.pump();
+    expect(enabled(t, 'Mark In'), isTrue);
+    await tap(t, 'Mark In');
+    expect((await doc(t, f))!['inMethod'], 'code');
     expect(await mismatches(t, f), isEmpty);
   });
 

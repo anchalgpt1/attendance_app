@@ -241,6 +241,8 @@ void main() {
 
     testWidgets('a failed add shows a snack', (t) async {
       await seedWorkers(t);
+      final original = Repository.instance;
+      addTearDown(() => Repository.instance = original);
       Repository.instance = _FailingAddRepository(fake);
       await type(t, 'rav');
       await t.tap(find.text('Ravi · RV01'));
@@ -289,6 +291,37 @@ void main() {
       expect(find.text('Ravi · RV01'), findsOneWidget);
     });
 
+    testWidgets('a worker marked in at another site shows that site', (
+      t,
+    ) async {
+      await seedWorkers(t);
+      final today = dateKey(DateTime.now());
+      await t.runAsync(() async {
+        await fake.collection('ATTENDANCE_attendance').doc('e4_$today').set({
+          'employeeId': 'e4',
+          'employeeName': 'Anil',
+          'siteId': 's2',
+          'siteName': 'Andheri',
+          'date': today,
+          'inAt': Timestamp.fromDate(at(9, 2)),
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await t.pump();
+      await t.pump();
+      expect(find.text('Anil · AN04 · In 9:02 AM at Andheri'), findsOneWidget);
+      expect(find.textContaining('Not marked'), findsNothing);
+    });
+
+    testWidgets('a worker marked in at this site shows plain In', (t) async {
+      await seedWorkers(t);
+      expect(
+        find.text('Ramesh K · RM03 · In 9:02 AM · Out 6:10 PM'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(' at '), findsNothing);
+    });
+
     testWidgets('tapping a worker opens marking', (t) async {
       await seedWorkers(t);
       await t.tap(find.text('Anil · AN04 · Not marked'));
@@ -308,7 +341,7 @@ class _FailingDayRepository extends Repository {
   _FailingDayRepository(super.db);
 
   @override
-  Stream<Map<String, AttendanceDay>> watchSiteDay(String siteId, String date) =>
+  Stream<Map<String, AttendanceDay>> watchDay(String date) =>
       Stream.error(StateError('offline'));
 }
 

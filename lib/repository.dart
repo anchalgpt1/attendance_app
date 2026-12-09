@@ -103,30 +103,9 @@ class Repository {
     return list;
   }
 
-  /// The worker whose current code is [code], or null.
-  ///
-  /// Searches the employees list first: it is kept in the local cache, so
-  /// this works offline for every worker the phone has seen. Falls back to
-  /// `employeeCodes/{code}` then the employee; that may throw offline. Null
-  /// when the code is invalid, unused, or stale (its worker changed code).
-  Future<Employee?> findEmployeeByCode(String code) async {
-    final key = normalizeCode(code);
-    if (!isValidCode(key)) return null;
-    final cached = await watchAllEmployees().first;
-    final hit = cached.where((e) => e.employeeCode == key).firstOrNull;
-    if (hit != null) return hit;
-    final c = await _codes.doc(key).get();
-    final id = c.data()?['employeeId'] as String?;
-    if (id == null) return null;
-    final e = await _employees.doc(id).get();
-    if (!e.exists) return null;
-    final emp = Employee.fromDoc(e);
-    return emp.employeeCode == key ? emp : null;
-  }
-
   /// The `employeeId` stored in `employeeCodes/{code}`, or null if the code
-  /// was never used. Unlike [findEmployeeByCode] this includes stale codes: a
-  /// code stays reserved to its worker even after they change code.
+  /// was never used. This includes stale codes: a code stays reserved to its
+  /// worker even after they change code.
   Future<String?> codeOwnerId(String code, {bool serverOnly = true}) async {
     final key = normalizeCode(code);
     if (!isValidCode(key)) return null;
@@ -223,6 +202,14 @@ class Repository {
             final days = q.docs.map(AttendanceDay.fromDoc);
             return {for (final d in days) d.employeeId: d};
           });
+
+  /// Every site's attendance for one day, keyed by employee id. Filters on
+  /// `date` alone, so it needs no composite index.
+  Stream<Map<String, AttendanceDay>> watchDay(String date) =>
+      _attendance.where('date', isEqualTo: date).snapshots().map((q) {
+        final days = q.docs.map(AttendanceDay.fromDoc);
+        return {for (final d in days) d.employeeId: d};
+      });
 
   /// Range fetches for reports. Always from the server so a report never
   /// silently omits days that are not in the local cache.

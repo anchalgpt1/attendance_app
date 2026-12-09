@@ -79,7 +79,9 @@ checking the `role` on the person's `ATTENDANCE_users` document.
 **Marking attendance (supervisor)**
 
 1. Home -> **Mark attendance** -> open a site. The site shows its workers,
-   each with today's status (In / Out time, or "Not marked").
+   each with today's status (In / Out time, or "Not marked"). A worker
+   marked in at another site today shows that site, e.g. "In 9:02 AM at
+   Site A".
 2. To add a worker, type part of their name or code in **Search name or
    code**, pick them and tap **Add to site**. A worker can be on any number
    of sites and stays on the list.
@@ -89,9 +91,9 @@ checking the `role` on the person's `ATTENDANCE_users` document.
 4. **Take photo**. The photo is compared with that worker's registered photo
    only.
    - Match: tap **Mark In** or **Mark Out** (within 2 minutes of the photo).
-   - No match ("Photo does not match"): **Retake photo**, or tap **Mark by
-     code** and type the worker's code; **Mark In** / **Mark Out** works only
-     when the code is this worker's.
+   - No match ("Photo does not match") or "Could not read photo":
+     **Retake photo**, or tap **Mark by code** and type the worker's code;
+     **Mark In** / **Mark Out** works only when the code is this worker's.
 5. The first mark of the day is **In**; the second is **Out**, with the three
    amounts (blank counts as 0). After that the day is complete. Photo or code
    is saved with each mark.
@@ -143,7 +145,9 @@ blank if the worker was never marked out. The layout may change.
 Today's attendance for a site and site reports over a date range need one
 composite index on `ATTENDANCE_attendance`: `siteId` + `date` (both
 ascending). It is listed in `firestore.indexes.json`. The all-sites report
-filters on `date` alone and needs no composite index. Create the index
+and a supervisor's site list (which shows a worker marked in at another site
+as "In 9:02 AM at <site>") filter on `date` alone and need no composite
+index. Create the index
 either by:
 
 - Console: https://console.firebase.google.com/project/attendance-app-d3a5a/firestore/indexes
@@ -158,16 +162,19 @@ and can be deleted in the console.
 ## Rules update
 
 `firestore.rules` changed (managers can register workers; new worker-code,
-amount and find-by-photo rules). It **must be republished**: paste
-`firestore.rules` -> Firestore -> Rules -> **Publish**. Until you do, the app
-cannot register workers with codes or mark out with amounts.
+amount, site worker list and mark-in/out mismatch rules). It **must be
+republished**: paste `firestore.rules` -> Firestore -> Rules -> **Publish**.
+Until you do, workers cannot be added to a site ("Add to site" is denied),
+and the app cannot register workers with codes or mark out with amounts.
 
 ## Reviewing failed matches
 
 Firebase console -> Firestore Database -> `ATTENDANCE_photoMismatches`. Each
-document has the photo, score, worker (if one was found), site and
-supervisor, and a `reason`: `noMatch` (the photo matched nobody) or
-`rejected` (the supervisor said it was not the right person).
+record is a mark-in or mark-out photo that did not match the worker the
+supervisor picked from the site's list. It has that worker, the `action`
+(`in` or `out`), the `score` and the `threshold` it fell below, the photo,
+the site and the supervisor. Older records may have `action: identify` and a
+`reason` (`noMatch` or `rejected`) from the removed find-by-photo flow.
 
 ## Face model
 

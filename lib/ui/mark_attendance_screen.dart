@@ -67,7 +67,8 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
   bool _photoTaken = false;
   String? _photoError;
 
-  /// Set after a photo did not match or cannot be compared.
+  /// Set after a photo did not match, cannot be compared or could not be
+  /// read.
   bool _codeOffered = false;
   bool _codeEntry = false;
   final _code = TextEditingController();
@@ -195,6 +196,9 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen>
       }
     } catch (_) {
       error = 'Could not read photo, please retake';
+      // A broken camera or model must not block marking; the code is still
+      // this worker's own.
+      offerCode = true;
     }
     if (!mounted) return;
     setState(() {

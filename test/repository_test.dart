@@ -100,6 +100,28 @@ void main() {
     expect(m.keys, ['a']);
   });
 
+  test('watchDay returns every site for that date', () async {
+    final col = db.collection('ATTENDANCE_attendance');
+    await col.doc('a_2026-11-29').set({
+      'employeeId': 'a',
+      'siteId': 's1',
+      'date': '2026-11-29',
+    });
+    await col.doc('b_2026-11-29').set({
+      'employeeId': 'b',
+      'siteId': 's2',
+      'date': '2026-11-29',
+    });
+    await col.doc('c_2026-11-28').set({
+      'employeeId': 'c',
+      'siteId': 's1',
+      'date': '2026-11-28',
+    });
+    final m = await repo.watchDay('2026-11-29').first;
+    expect(m.keys.toSet(), {'a', 'b'});
+    expect(m['b']!.siteId, 's2');
+  });
+
   group('register flow', () {
     final photo = Uint8List.fromList([1, 2, 3]);
 
@@ -130,24 +152,7 @@ void main() {
       expect(await repo.getEmployeePhoto('nope'), isNull);
     });
 
-    test('findEmployeeByCode', () async {
-      final id = await register();
-      expect((await repo.findEmployeeByCode('cc12'))!.id, id);
-      expect(await repo.findEmployeeByCode('XX'), isNull);
-    });
-
-    test(
-      'findEmployeeByCode uses the employees list, not the code doc',
-      () async {
-        // Offline the code doc is rarely cached but the employees list is.
-        final id = await register();
-        await db.collection('ATTENDANCE_employeeCodes').doc('CC12').delete();
-        expect((await repo.findEmployeeByCode('cc12'))!.id, id);
-      },
-    );
-
     test('lookups with an invalid code return null without a read', () async {
-      expect(await repo.findEmployeeByCode('CC/045'), isNull);
       expect(await repo.codeOwnerId('CC/045'), isNull);
     });
 
@@ -162,7 +167,7 @@ void main() {
       final id = await register();
       expect(await repo.codeOwnerId(' cc 12 '), id);
       expect(await repo.codeOwnerId('XX'), isNull);
-      final existing = (await repo.findEmployeeByCode('CC12'))!;
+      final existing = (await repo.watchAllEmployees().first).single;
       await repo.updateEmployee(
         by: me,
         existing: existing,
@@ -172,15 +177,14 @@ void main() {
         embeddingModel: 'm1',
         photo: photo,
       );
-      // CC12 is stale: hidden from findEmployeeByCode, still owned by Ravi.
-      expect(await repo.findEmployeeByCode('CC12'), isNull);
+      // CC12 is stale (Ravi's code is now CC99) but still owned by Ravi.
       expect(await repo.codeOwnerId('CC12'), id);
       expect(await repo.codeOwnerId('CC99'), id);
     });
 
     test('updateEmployee moves the code and stales the old one', () async {
       final id = await register();
-      final existing = (await repo.findEmployeeByCode('CC12'))!;
+      final existing = (await repo.watchAllEmployees().first).single;
       await repo.updateEmployee(
         by: me,
         existing: existing,
@@ -190,11 +194,12 @@ void main() {
         embeddingModel: 'm2',
         photo: Uint8List.fromList([7]),
       );
-      final e = await repo.findEmployeeByCode('CC99');
-      expect(e!.id, id);
+      final e = (await repo.watchAllEmployees().first).single;
+      expect(e.id, id);
       expect(e.name, 'Ravi K');
+      expect(e.employeeCode, 'CC99');
       expect(e.faceEmbedding, [0.9]);
-      expect(await repo.findEmployeeByCode('CC12'), isNull);
+      expect(await repo.codeOwnerId('CC99'), id);
       expect(await repo.getEmployeePhoto(id), Uint8List.fromList([7]));
     });
 
