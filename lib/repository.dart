@@ -302,34 +302,6 @@ class Repository {
     'advance': amounts.advance,
   });
 
-  // ----------------------------------------------------------- mismatches
-
-  /// Audit of a find-by-photo attempt that matched nobody or was rejected.
-  /// [reason] is `'noMatch'` or `'rejected'`.
-  Future<void> recordIdentifyMismatch({
-    required AppUser by,
-    required Site site,
-    required String reason,
-    Employee? employee,
-    required double score,
-    required Uint8List photo,
-    required DateTime at,
-  }) => _mismatches.add({
-    'action': 'identify',
-    'reason': reason,
-    'employeeId': employee?.id ?? '',
-    'employeeName': employee?.name ?? '',
-    'siteId': site.id,
-    'siteName': site.name,
-    'quotationNumber': site.quotationNumber,
-    'supervisorUid': by.uid,
-    'supervisorName': by.name,
-    'attemptedAt': Timestamp.fromDate(at),
-    'serverAt': FieldValue.serverTimestamp(),
-    'score': score,
-    'photo': Blob(photo),
-  });
-
   Stream<List<SiteWorker>> watchSiteWorkers(String siteId) => _siteWorkers
       .where('siteId', isEqualTo: siteId)
       .snapshots()
@@ -361,7 +333,9 @@ class Repository {
     });
   }
 
-  /// Audit of a face match that failed or was rejected on mark in / out.
+  // ----------------------------------------------------------- mismatches
+
+  /// Audit of a face match that failed on mark in / out.
   Future<void> recordMismatch({
     required AttendanceAction action,
     required AppUser by,

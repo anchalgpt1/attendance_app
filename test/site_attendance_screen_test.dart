@@ -254,6 +254,41 @@ void main() {
       );
     });
 
+    testWidgets("today's attendance failing shows an error, not Not marked", (
+      t,
+    ) async {
+      await seedWorkers(t);
+      Repository.instance = _FailingDayRepository(fake);
+      // A fresh screen so it subscribes through the failing repository.
+      await t.pumpWidget(
+        const MaterialApp(
+          home: SiteAttendanceScreen(
+            key: ValueKey('again'),
+            user: supervisor,
+            site: site,
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump();
+      expect(find.text("Could not load today's attendance"), findsOneWidget);
+      expect(find.textContaining('Not marked'), findsNothing);
+      expect(find.text('Anil · AN04'), findsOneWidget);
+    });
+
+    testWidgets('an open keyboard on a short screen does not overflow', (
+      t,
+    ) async {
+      t.view.physicalSize = const Size(360, 480);
+      t.view.devicePixelRatio = 1;
+      t.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(t.view.reset);
+      await seedWorkers(t);
+      await type(t, 'r');
+      expect(t.takeException(), isNull);
+      expect(find.text('Ravi · RV01'), findsOneWidget);
+    });
+
     testWidgets('tapping a worker opens marking', (t) async {
       await seedWorkers(t);
       await t.tap(find.text('Anil · AN04 · Not marked'));
@@ -267,6 +302,14 @@ void main() {
       expect(screen.user.uid, 'u1');
     });
   });
+}
+
+class _FailingDayRepository extends Repository {
+  _FailingDayRepository(super.db);
+
+  @override
+  Stream<Map<String, AttendanceDay>> watchSiteDay(String siteId, String date) =>
+      Stream.error(StateError('offline'));
 }
 
 class _FailingAddRepository extends Repository {

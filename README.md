@@ -3,14 +3,13 @@
 A Flutter app (Android and iOS) for supervisors and managers to record worker
 attendance on construction sites. Anyone signs in with a name. From the home
 screen they can **Register user** (name, employee code, photo, consent) once
-per worker; workers are not tied to a site. To mark attendance a supervisor
-picks a site, taps **Add user attendance** and takes a photo of the worker.
-The app searches all registered workers by face on the phone; if nobody
-matches, the supervisor types the employee code instead. The first mark of the
-day is **In**; the next is **Out**, where the supervisor also enters
-refreshments, daily expense and advance amounts. Failed or rejected photo
-searches are kept for audit. Marking works offline and syncs when the phone
-is back online.
+per worker. To mark attendance a supervisor opens a site, adds workers to the
+site's list, taps a worker and takes their photo. The app compares it with
+that worker's registered photo on the phone; if it does not match, the
+supervisor types the worker's code instead. The first mark of the day is
+**In**; the next is **Out**, where the supervisor also enters refreshments,
+daily expense and advance amounts. Photos that do not match are kept for
+audit. Marking works offline and syncs when the phone is back online.
 
 ## Firebase setup
 
@@ -46,7 +45,7 @@ All collection names start with `ATTENDANCE_`.
 | `employeePhotos/{employeeId}` | `photo` (JPEG bytes; separate so lists stay light) |
 | `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName` (the site where the worker was marked in), `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inMethod` (`photo` or `code`), `inScore` (photo only), then once marked out the same `out*` fields plus `refreshments`, `dailyExpense`, `advance` (amounts, 0 or more). Records made before this change have no method and count as photo. |
 | `siteWorkers/{siteId}_{employeeId}` | `siteId`, `employeeId`, `employeeName`, `employeeCode`, `addedByUid`, `addedByName`, `addedAt`. A worker on a site's list; created once, never edited or deleted. **Republish the rules** for this collection. |
-| `photoMismatches/{autoId}` | `action` (`in`/`out` for a failed mark-in/out match, with `threshold`; `identify` on older records), `reason` (`noMatch` = the photo matched nobody, `rejected` = the supervisor tapped "Not the correct user"), `employeeId`, `employeeName` (blank for `noMatch`), `siteId`, `siteName`, `quotationNumber`, `supervisorUid`, `supervisorName`, `attemptedAt`, `serverAt`, `score`, `photo` |
+| `photoMismatches/{autoId}` | `action` (`in`/`out`: a mark-in/out photo that did not match the worker), `employeeId`, `employeeName`, `siteId`, `siteName`, `quotationNumber`, `supervisorUid`, `supervisorName`, `attemptedAt`, `serverAt`, `score`, `threshold`, `photo`. Older records may have `action: identify` with `reason` (`noMatch` or `rejected`) from the removed find-by-photo flow. |
 
 `inAt`/`outAt` are the phone's clock; `inServerAt`/`outServerAt` are server
 time, so a phone with a changed clock can be spotted. The rules allow creating
@@ -79,15 +78,23 @@ checking the `role` on the person's `ATTENDANCE_users` document.
 
 **Marking attendance (supervisor)**
 
-1. Home -> **Mark attendance** -> pick a site -> **Add user attendance**.
-2. **Take photo**. The app searches all registered workers. If it finds one,
-   check the name and photo shown, then confirm. Offline, the registered
-   photo may not be available: confirm the name and code with the worker. If it matches nobody (or the
-   supervisor taps **Not the correct user**), the supervisor can use
-   **Use employee code** instead, or **Register user** for a new worker.
-3. The first confirmation of the day is **In**; the second is **Out**, with
-   the three amounts (blank counts as 0). A third attempt on the same day
-   does nothing. Photo or code is saved with each mark.
+1. Home -> **Mark attendance** -> open a site. The site shows its workers,
+   each with today's status (In / Out time, or "Not marked").
+2. To add a worker, type part of their name or code in **Search name or
+   code**, pick them and tap **Add to site**. A worker can be on any number
+   of sites and stays on the list.
+3. Tap a worker. Their registered photo, name, code and today's In/Out are
+   shown. Offline, the registered photo may not be available: confirm the
+   name and code with the worker.
+4. **Take photo**. The photo is compared with that worker's registered photo
+   only.
+   - Match: tap **Mark In** or **Mark Out** (within 2 minutes of the photo).
+   - No match ("Photo does not match"): **Retake photo**, or tap **Mark by
+     code** and type the worker's code; **Mark In** / **Mark Out** works only
+     when the code is this worker's.
+5. The first mark of the day is **In**; the second is **Out**, with the three
+   amounts (blank counts as 0). After that the day is complete. Photo or code
+   is saved with each mark.
 
 **Making someone a manager**
 

@@ -342,23 +342,6 @@ void main() {
     expect(d['photo'], isNotNull);
   });
 
-  test('recordIdentifyMismatch with no employee', () async {
-    await repo.recordIdentifyMismatch(
-      by: me,
-      site: site,
-      reason: 'noMatch',
-      score: 0.2,
-      photo: Uint8List.fromList([1]),
-      at: DateTime(2026, 11, 29, 9),
-    );
-    final q = await db.collection('ATTENDANCE_photoMismatches').get();
-    final d = q.docs.single.data();
-    expect(d['action'], 'identify');
-    expect(d['reason'], 'noMatch');
-    expect(d['employeeId'], '');
-    expect(d['siteId'], 's1');
-  });
-
   test('fetchAllAttendance spans sites within range', () async {
     final col = db.collection('ATTENDANCE_attendance');
     for (final (e, s, date) in [
