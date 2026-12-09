@@ -1,8 +1,10 @@
 import 'package:attendance_app/models.dart';
+import 'package:attendance_app/repository.dart';
 import 'package:attendance_app/ui/download_attendance_screen.dart';
-import 'package:attendance_app/ui/identify_worker_screen.dart';
+import 'package:attendance_app/ui/mark_attendance_screen.dart';
 import 'package:attendance_app/ui/site_attendance_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,8 +66,8 @@ Future<void> seed(WidgetTester t, AppUser user) async {
 }
 
 void main() {
-  testWidgets('lists only today at this site, sorted by name', (t) async {
-    await seed(t, supervisor);
+  testWidgets('manager lists only today at this site, by name', (t) async {
+    await seed(t, manager);
     expect(
       find.descendant(
         of: find.byType(AppBar),
@@ -80,19 +82,6 @@ void main() {
     expect(t.getTopLeft(ramesh).dy, lessThan(t.getTopLeft(suresh).dy));
     expect(find.textContaining('Other site'), findsNothing);
     expect(find.textContaining('Yesterday'), findsNothing);
-  });
-
-  testWidgets('supervisor sees Add user attendance above the list', (t) async {
-    await seed(t, supervisor);
-    final add = find.text('Add user attendance');
-    expect(add, findsOneWidget);
-    expect(
-      t.getTopLeft(add).dy,
-      lessThan(t.getTopLeft(find.textContaining('Ramesh')).dy),
-    );
-    await t.tap(add);
-    await t.pumpAndSettle();
-    expect(find.byType(IdentifyWorkerScreen), findsOneWidget);
   });
 
   testWidgets('manager sees the list without Add user attendance', (t) async {
@@ -117,9 +106,176 @@ void main() {
   });
 
   testWidgets('empty day', (t) async {
-    await pumpApp(t, const SiteAttendanceScreen(user: supervisor, site: site));
+    await pumpApp(t, const SiteAttendanceScreen(user: manager, site: site));
     await t.pump();
     expect(find.text('No attendance marked today'), findsOneWidget);
-    expect(find.text('Add user attendance'), findsOneWidget);
   });
+
+  testWidgets('manager sees no search field', (t) async {
+    await seed(t, manager);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Add to site'), findsNothing);
+  });
+
+  group('supervisor', () {
+    late FakeFirebaseFirestore fake;
+
+    Future<void> seedWorkers(WidgetTester t) async {
+      fake = await pumpApp(
+        t,
+        const SiteAttendanceScreen(user: supervisor, site: site),
+      );
+      final today = dateKey(DateTime.now());
+      await t.runAsync(() async {
+        final emp = fake.collection('ATTENDANCE_employees');
+        await emp.doc('e1').set({'name': 'Ravi', 'employeeCode': 'RV01'});
+        await emp.doc('e2').set({'name': 'Suresh', 'employeeCode': 'CC12'});
+        await emp.doc('e3').set({'name': 'Ramesh K', 'employeeCode': 'RM03'});
+        await emp.doc('e4').set({'name': 'Anil', 'employeeCode': 'AN04'});
+        final sw = fake.collection('ATTENDANCE_siteWorkers');
+        // Re-registered since being added: the list shows the new name.
+        await sw.doc('s1_e3').set({
+          'siteId': 's1',
+          'employeeId': 'e3',
+          'employeeName': 'Ramesh',
+          'employeeCode': 'RM03',
+        });
+        await sw.doc('s1_e4').set({
+          'siteId': 's1',
+          'employeeId': 'e4',
+          'employeeName': 'Anil',
+          'employeeCode': 'AN04',
+        });
+        // Added elsewhere: not on this site.
+        await sw.doc('s2_e1').set({'siteId': 's2', 'employeeId': 'e1'});
+        // Employee deleted: skipped.
+        await sw.doc('s1_gone').set({'siteId': 's1', 'employeeId': 'gone'});
+        await fake.collection('ATTENDANCE_attendance').doc('e3_$today').set({
+          'employeeId': 'e3',
+          'employeeName': 'Ramesh',
+          'siteId': 's1',
+          'date': today,
+          'inAt': Timestamp.fromDate(at(9, 2)),
+          'outAt': Timestamp.fromDate(at(18, 10)),
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await t.pump();
+      await t.pump();
+    }
+
+    Future<void> type(WidgetTester t, String text) async {
+      await t.enterText(find.byType(TextField), text);
+      await t.pump();
+    }
+
+    testWidgets('lists site workers sorted by name with status', (t) async {
+      await seedWorkers(t);
+      expect(
+        find.widgetWithText(TextField, 'Search name or code'),
+        findsOneWidget,
+      );
+      final anil = find.text('Anil · AN04 · Not marked');
+      final ramesh = find.text('Ramesh K · RM03 · In 9:02 AM · Out 6:10 PM');
+      expect(anil, findsOneWidget);
+      expect(ramesh, findsOneWidget);
+      expect(t.getTopLeft(anil).dy, lessThan(t.getTopLeft(ramesh).dy));
+      expect(find.textContaining('Ravi'), findsNothing);
+      expect(find.textContaining('Suresh'), findsNothing);
+      expect(find.textContaining('gone'), findsNothing);
+    });
+
+    testWidgets('typing part of a name offers the worker', (t) async {
+      await seedWorkers(t);
+      await type(t, 'rav');
+      expect(find.text('Ravi · RV01'), findsOneWidget);
+      expect(find.textContaining('Suresh'), findsNothing);
+    });
+
+    testWidgets('typing a code with spaces offers the worker', (t) async {
+      await seedWorkers(t);
+      await type(t, 'cc 12');
+      expect(find.text('Suresh · CC12'), findsOneWidget);
+      expect(find.textContaining('Ravi'), findsNothing);
+    });
+
+    testWidgets('a worker already on the site is not offered', (t) async {
+      await seedWorkers(t);
+      await type(t, 'ram');
+      expect(find.text('Ramesh K · RM03'), findsNothing);
+      await type(t, 'an04');
+      expect(find.text('Anil · AN04'), findsNothing);
+    });
+
+    testWidgets('Add to site adds the worker as Not marked', (t) async {
+      await seedWorkers(t);
+      await type(t, 'rav');
+      await t.tap(find.text('Ravi · RV01'));
+      await t.pump();
+      await t.tap(find.text('Add to site'));
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await t.pump();
+      await t.pump();
+      final d = await t.runAsync(
+        () => fake.collection('ATTENDANCE_siteWorkers').doc('s1_e1').get(),
+      );
+      expect(d!.exists, isTrue);
+      expect(d['addedByUid'], 'u1');
+      final field = t.widget<TextField>(find.byType(TextField));
+      expect(field.controller!.text, isEmpty);
+      expect(find.text('Ravi · RV01 · Not marked'), findsOneWidget);
+    });
+
+    testWidgets('Add to site does nothing until a worker is picked', (t) async {
+      await seedWorkers(t);
+      await type(t, 'rav');
+      await t.tap(find.text('Add to site'));
+      await t.pump();
+      final q = await t.runAsync(
+        () => fake.collection('ATTENDANCE_siteWorkers').get(),
+      );
+      expect(q!.docs.where((d) => d.id == 's1_e1'), isEmpty);
+    });
+
+    testWidgets('a failed add shows a snack', (t) async {
+      await seedWorkers(t);
+      Repository.instance = _FailingAddRepository(fake);
+      await type(t, 'rav');
+      await t.tap(find.text('Ravi · RV01'));
+      await t.pump();
+      await t.tap(find.text('Add to site'));
+      await t.pump();
+      await t.pump();
+      expect(
+        find.text('Could not add worker: Bad state: denied'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('tapping a worker opens marking', (t) async {
+      await seedWorkers(t);
+      await t.tap(find.text('Anil · AN04 · Not marked'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      final screen = t.widget<MarkAttendanceScreen>(
+        find.byType(MarkAttendanceScreen),
+      );
+      expect(screen.employee.id, 'e4');
+      expect(screen.site.id, 's1');
+      expect(screen.user.uid, 'u1');
+    });
+  });
+}
+
+class _FailingAddRepository extends Repository {
+  _FailingAddRepository(super.db);
+
+  @override
+  Future<void> addWorkerToSite({
+    required AppUser by,
+    required Site site,
+    required Employee employee,
+  }) async => throw StateError('denied');
 }

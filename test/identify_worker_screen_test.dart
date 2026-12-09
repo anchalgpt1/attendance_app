@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:attendance_app/face/face_matcher.dart';
@@ -82,7 +83,21 @@ Future<FakeFirebaseFirestore> pumpIdentify(
     ),
   );
   await settle(t);
-  await t.tap(find.text('Add user attendance'));
+  // The site screen no longer links here; push it over the site screen so
+  // finishing still pops back to it.
+  unawaited(
+    t
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => IdentifyWorkerScreen(
+              user: user,
+              site: site,
+              now: now ?? DateTime.now,
+            ),
+          ),
+        ),
+  );
   await settle(t);
   expect(find.byType(IdentifyWorkerScreen), findsOneWidget);
   return fake;
@@ -139,12 +154,10 @@ void main() {
     expect(d!['inMethod'], 'photo');
     expect(d['inScore'], 1.0);
     expect(d['siteId'], 's1');
-    // Back on the site screen, which lists the new mark.
+    // Back on the site screen.
     expect(find.byType(MarkAttendanceScreen), findsNothing);
     expect(find.byType(IdentifyWorkerScreen), findsNothing);
     expect(find.byType(SiteAttendanceScreen), findsOneWidget);
-    await settle(t);
-    expect(find.textContaining('Ramesh · In '), findsOneWidget);
   });
 
   testWidgets('no photo match records noMatch and opens code entry', (t) async {

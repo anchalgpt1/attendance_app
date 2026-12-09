@@ -337,7 +337,7 @@ class Repository {
 
   /// Adds [employee] to [site]'s list. Callers do not await it. A worker
   /// already on the list is skipped (the rules deny an overwrite), judged
-  /// from the local cache.
+  /// from the local cache only, so it never waits on the network.
   Future<void> addWorkerToSite({
     required AppUser by,
     required Site site,
@@ -345,9 +345,10 @@ class Repository {
   }) async {
     final ref = _siteWorkers.doc('${site.id}_${employee.id}');
     try {
-      if ((await ref.get()).exists) return;
+      final cached = await ref.get(const GetOptions(source: Source.cache));
+      if (cached.exists) return;
     } catch (_) {
-      // Unreadable (offline, no cache): try the write anyway.
+      // Not in the cache: try the write anyway.
     }
     await ref.set({
       'siteId': site.id,
