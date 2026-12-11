@@ -74,6 +74,17 @@ class PhotoCapture extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// Drops the photo and any error.
+  void clear() {
+    if (analysing) return;
+    photo = null;
+    embedding = null;
+    error = null;
+    _notify();
+  }
+
+  /// Takes a photo. Listeners see [analysing] become true first, when a
+  /// new capture starts.
   Future<void> take() async {
     if (analysing) return;
     Uint8List? taken;
@@ -124,9 +135,13 @@ class PhotoCapture extends ChangeNotifier {
 /// The captured photo, a spinner while analysing, any error, and the
 /// Take photo / Retake photo button.
 class PhotoCaptureView extends StatelessWidget {
-  const PhotoCaptureView({super.key, required this.capture});
+  const PhotoCaptureView({super.key, required this.capture, this.onClear});
 
   final PhotoCapture capture;
+
+  /// When given, a Clear photo button is shown while there is a photo or a
+  /// photo error.
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -150,6 +165,17 @@ class PhotoCaptureView extends StatelessWidget {
           icon: const Icon(Icons.photo_camera_outlined),
           label: Text(capture.photo == null ? 'Take photo' : 'Retake photo'),
         ),
+        if (onClear != null &&
+            !capture.analysing &&
+            (capture.photo != null || capture.error != null))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton.icon(
+              onPressed: onClear,
+              icon: const Icon(Icons.close),
+              label: const Text('Clear photo'),
+            ),
+          ),
       ],
     ),
   );

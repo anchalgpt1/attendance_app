@@ -27,7 +27,12 @@ class _CompleteRegistrationScreenState
   late final Stream<List<Employee>> _employees;
   final _search = TextEditingController();
 
-  /// The worker picked from the search results.
+  /// Id of the worker picked from the search results. The worker itself is
+  /// looked up in the live list on every build, so a worker registered
+  /// elsewhere while this is open switches to the registered view.
+  String? _pickedId;
+
+  /// The picked worker as of the last build.
   Employee? _picked;
 
   /// The picked registered worker's current photo.
@@ -50,7 +55,16 @@ class _CompleteRegistrationScreenState
     _capture.addListener(_onCapture);
   }
 
-  void _onCapture() => setState(() {});
+  bool _wasAnalysing = false;
+
+  /// A new capture needs fresh consent and clears the last refusal.
+  void _onCapture() => setState(() {
+    if (_capture.analysing && !_wasAnalysing) {
+      _consent = false;
+      _error = null;
+    }
+    _wasAnalysing = _capture.analysing;
+  });
 
   @override
   void dispose() {
@@ -63,10 +77,10 @@ class _CompleteRegistrationScreenState
   void _pick(Employee? employee) {
     _capture.dispose();
     _capture = PhotoCapture()..addListener(_onCapture);
+    _wasAnalysing = false;
+    _pickedId = employee?.id;
     _picked = employee;
-    _currentPhoto = employee != null && employee.isRegistered
-        ? Repository.instance.getEmployeePhoto(employee.id)
-        : null;
+    _currentPhoto = null;
     _reRegistering = false;
     _consent = false;
     _error = null;
@@ -95,9 +109,12 @@ class _CompleteRegistrationScreenState
       });
       return;
     }
+    // Latest state of the worker, for the wording of the confirmation.
+    final current =
+        employees.where((e) => e.id == employee.id).firstOrNull ?? employee;
     final twin = sameNameFaceMatch(
       employees,
-      name: employee.name,
+      name: current.name,
       embedding: embedding,
       exceptId: employee.id,
     );
@@ -114,7 +131,7 @@ class _CompleteRegistrationScreenState
     Repository.instance
         .setEmployeePhoto(
           by: widget.user,
-          employee: employee,
+          employee: current,
           embedding: embedding,
           embeddingModel: FaceMatcher.instance.modelId,
           photo: photo,
@@ -130,9 +147,9 @@ class _CompleteRegistrationScreenState
       ..showSnackBar(
         SnackBar(
           content: Text(
-            employee.isRegistered
-                ? 'Photo updated for ${employee.name}'
-                : 'Registered ${employee.name}',
+            current.isRegistered
+                ? 'Photo updated for ${current.name}'
+                : 'Registered ${current.name}',
           ),
         ),
       );
@@ -155,7 +172,9 @@ class _CompleteRegistrationScreenState
             if (!snap.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
-            final picked = _picked;
+            final picked = _picked = _pickedId == null
+                ? null
+                : snap.data!.where((e) => e.id == _pickedId).firstOrNull;
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -195,6 +214,11 @@ class _CompleteRegistrationScreenState
 
   List<Widget> _details(Employee e) {
     final registered = e.isRegistered;
+    // Fetched once per pick, also when the worker becomes registered while
+    // picked.
+    if (registered) {
+      _currentPhoto ??= Repository.instance.getEmployeePhoto(e.id);
+    }
     return [
       if (registered) ...[
         const ErrorLine('User is already registered'),

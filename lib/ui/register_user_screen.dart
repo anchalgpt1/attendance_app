@@ -39,7 +39,21 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
     _capture.addListener(_onCapture);
   }
 
-  void _onCapture() => setState(() {});
+  bool _wasAnalysing = false;
+
+  /// A new capture needs fresh consent.
+  void _onCapture() => setState(() {
+    if (_capture.analysing && !_wasAnalysing) _consent = false;
+    _wasAnalysing = _capture.analysing;
+  });
+
+  void _clearPhoto() {
+    _capture.clear();
+    setState(() {
+      _consent = false;
+      _submitError = null;
+    });
+  }
 
   @override
   void dispose() {
@@ -54,6 +68,8 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
       !_submitting &&
       _name.text.trim().isNotEmpty &&
       isValidCode(normalizeCode(_code.text)) &&
+      // A failed photo must be retaken or cleared, never silently dropped.
+      _capture.error == null &&
       (!_capture.hasFace || _consent);
 
   Future<void> _register() async {
@@ -167,7 +183,7 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
               onChanged: (_) => setState(() => _codeError = null),
             ),
             const SizedBox(height: 16),
-            PhotoCaptureView(capture: _capture),
+            PhotoCaptureView(capture: _capture, onClear: _clearPhoto),
             const SizedBox(height: 8),
             // Consent is only asked for once there is a photo to consent to.
             if (_capture.hasFace)

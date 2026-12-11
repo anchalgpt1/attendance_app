@@ -37,6 +37,12 @@ Future<void> takePhoto(WidgetTester t) async {
   await settle(t);
 }
 
+Future<void> takePhotoAgain(WidgetTester t) async {
+  await t.tap(find.widgetWithText(OutlinedButton, 'Retake photo'));
+  await t.pump();
+  await settle(t);
+}
+
 final registerButton = find.widgetWithText(FilledButton, 'Register');
 
 bool registerEnabled(WidgetTester t) =>
@@ -81,6 +87,10 @@ Future<FakeFirebaseFirestore> pumpRegister(
   List<Uint8List?> photos,
   List<FaceResult> faces,
 ) async {
+  // Tall enough that the whole form is built (ListView builds lazily).
+  t.view.physicalSize = const Size(800, 2400);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
   Camera.instance = FakeCamera(photos);
   FaceMatcher.instance = FakeFaceMatcher(faces);
   final fake = await pumpApp(t, const Host());
@@ -663,6 +673,69 @@ void main() {
     expect(find.byType(Image), findsNothing);
     expect(find.text('No face found'), findsNothing);
     expect(find.textContaining('Could not read'), findsNothing);
+    expect(registerEnabled(t), isFalse);
+  });
+
+  testWidgets('photo error disables Register until Clear photo', (t) async {
+    final fake = await pumpRegister(t, [validPhoto()], [const NoFace()]);
+    await t.enterText(nameField, 'Ramesh');
+    await t.enterText(codeField, 'CC7');
+    await takePhoto(t);
+    expect(find.text('No face found'), findsOneWidget);
+    expect(registerEnabled(t), isFalse);
+
+    await t.tap(find.widgetWithText(OutlinedButton, 'Clear photo'));
+    await t.pump();
+    expect(find.text('No face found'), findsNothing);
+    expect(find.text('Clear photo'), findsNothing);
+    expect(registerEnabled(t), isTrue);
+    await tapRegister(t);
+
+    final d = (await docs(t, fake, 'employees')).single.data();
+    expect(d['faceEmbedding'], isEmpty);
+    expect(d['consentGiven'], false);
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+  });
+
+  testWidgets('Clear photo removes the photo and the consent tick', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0]),
+      ],
+    );
+    await fillAndConsent(t, 'Ramesh', 'CC7');
+    await tickConsent(t);
+    await t.tap(find.widgetWithText(OutlinedButton, 'Clear photo'));
+    await t.pump();
+    expect(find.byType(Image), findsNothing);
+    expect(find.text(consentText), findsNothing);
+    expect(find.text('Take photo'), findsOneWidget);
+    await tapRegister(t);
+    expect(
+      (await docs(t, fake, 'employees')).single.data()['faceEmbedding'],
+      isEmpty,
+    );
+  });
+
+  testWidgets('retaking a photo resets the consent tick', (t) async {
+    await pumpRegister(
+      t,
+      [validPhoto(), validPhoto()],
+      [
+        const FaceFound([1.0]),
+        const FaceFound([2.0]),
+      ],
+    );
+    await fillAndConsent(t, 'Ramesh', 'CC7');
+    await tickConsent(t);
+    expect(registerEnabled(t), isTrue);
+    await takePhotoAgain(t);
+    expect(
+      t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+      isFalse,
+    );
     expect(registerEnabled(t), isFalse);
   });
 

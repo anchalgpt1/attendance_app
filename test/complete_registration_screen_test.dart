@@ -374,4 +374,111 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Register'), findsNothing);
     expect(find.widgetWithText(ListTile, 'Ramesh · CC7'), findsOneWidget);
   });
+
+  testWidgets('Re-register refused when the photo matches another worker '
+      'with the same name', (t) async {
+    final fake = await pumpScreen(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+      ],
+    );
+    await t.runAsync(() async {
+      await seedWorker(
+        fake,
+        id: 'r1',
+        name: 'Ravi',
+        code: 'CC1',
+        embedding: [1.0, 0.0],
+      );
+      await seedWorker(
+        fake,
+        id: 'r2',
+        name: ' ravi ',
+        code: 'CC2',
+        embedding: [0.0, 1.0],
+        photo: validPhoto(),
+      );
+    });
+    await open(t);
+    await pick(t, 'CC2', ' ravi  · CC2');
+    await t.tap(find.text('Re-register'));
+    await t.pump();
+    await takePhoto(t);
+    await tickConsent(t);
+    await tapFilled(t, 'Save');
+
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+    expect(find.byType(CompleteRegistrationScreen), findsOneWidget);
+    expect((await doc(t, fake, 'employees', 'r2'))!['faceEmbedding'], [
+      0.0,
+      1.0,
+    ]);
+  });
+
+  testWidgets('retake clears the refusal and the consent tick', (t) async {
+    final fake = await pumpScreen(
+      t,
+      [validPhoto(), validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+        const FaceFound([0.0, 1.0]),
+      ],
+    );
+    await t.runAsync(() async {
+      await seedWorker(
+        fake,
+        id: 'r1',
+        name: 'Ravi',
+        code: 'CC1',
+        embedding: [1.0, 0.0],
+      );
+      await seedWorker(fake, id: 'p2', name: 'RAVI', code: 'CC2');
+    });
+    await open(t);
+    await pick(t, 'CC2', 'RAVI · CC2');
+    await takePhoto(t);
+    await tickConsent(t);
+    await tapFilled(t, 'Register');
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+
+    await t.tap(find.widgetWithText(OutlinedButton, 'Retake photo'));
+    await t.pump();
+    await settle(t);
+    expect(find.text('Already registered: Ravi (CC1)'), findsNothing);
+    expect(
+      t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+      isFalse,
+    );
+    expect(enabled(t, 'Register'), isFalse);
+  });
+
+  testWidgets('picked worker registered elsewhere switches to the '
+      'registered view', (t) async {
+    final fake = await pumpScreen(t, [], []);
+    await t.runAsync(
+      () => seedWorker(fake, id: 'p1', name: 'Ramesh', code: 'CC7'),
+    );
+    await open(t);
+    await pick(t, 'Ramesh', 'Ramesh · CC7');
+    expect(find.text(alreadyRegistered), findsNothing);
+
+    await t.runAsync(() async {
+      await fake.collection('ATTENDANCE_employees').doc('p1').update({
+        'faceEmbedding': [1.0, 0.0],
+        'embeddingModel': 'fake-v1',
+        'consentGiven': true,
+      });
+      await fake.collection('ATTENDANCE_employeePhotos').doc('p1').set({
+        'photo': Blob(validPhoto()),
+      });
+    });
+    await t.pump();
+    await settle(t);
+
+    expect(find.text(alreadyRegistered), findsOneWidget);
+    expect(find.text('Re-register'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Register'), findsNothing);
+  });
 }
