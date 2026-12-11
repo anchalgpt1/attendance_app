@@ -94,3 +94,17 @@ String todayStatus(AttendanceDay? day) {
   final inPart = 'In ${formatTime(day!.inAt)}';
   return day.outAt == null ? inPart : '$inPart · Out ${formatTime(day.outAt)}';
 }
+
+/// Whether [e]'s name contains [query] (any case) or their code contains the
+/// normalised [query]. A blank query matches nobody.
+bool matchesWorkerSearch(Employee e, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return false;
+  final code = normalizeCode(q);
+  return e.name.toLowerCase().contains(q) ||
+      (code.isNotEmpty && e.employeeCode.contains(code));
+}
+
+/// `Name · CODE`, or just the name for legacy workers without a code.
+String workerLabel(Employee e) =>
+    e.employeeCode.isEmpty ? e.name : '${e.name} · ${e.employeeCode}';

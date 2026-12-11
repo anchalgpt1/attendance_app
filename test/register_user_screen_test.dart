@@ -14,7 +14,7 @@ import 'package:image/image.dart' as img;
 
 import 'fakes.dart';
 
-const user = AppUser(uid: 'u1', name: 'Sup', role: 'supervisor');
+const user = AppUser(uid: 'u1', name: 'Man', role: 'manager');
 const consentText =
     'Worker has agreed to their photo being used for attendance';
 
@@ -47,8 +47,7 @@ final codeField = find.widgetWithText(TextField, 'CC employee code');
 
 /// Opens [RegisterUserScreen] from a host page and records what it pops with.
 class Host extends StatefulWidget {
-  const Host({super.key, this.initialCode});
-  final String? initialCode;
+  const Host({super.key});
 
   @override
   State<Host> createState() => HostState();
@@ -64,8 +63,7 @@ class HostState extends State<Host> {
       onPressed: () async {
         final r = await Navigator.of(context).push<String>(
           MaterialPageRoute(
-            builder: (_) =>
-                RegisterUserScreen(user: user, initialCode: widget.initialCode),
+            builder: (_) => const RegisterUserScreen(user: user),
           ),
         );
         setState(() {
@@ -81,12 +79,11 @@ class HostState extends State<Host> {
 Future<FakeFirebaseFirestore> pumpRegister(
   WidgetTester t,
   List<Uint8List?> photos,
-  List<FaceResult> faces, {
-  String? initialCode,
-}) async {
+  List<FaceResult> faces,
+) async {
   Camera.instance = FakeCamera(photos);
   FaceMatcher.instance = FakeFaceMatcher(faces);
-  final fake = await pumpApp(t, Host(initialCode: initialCode));
+  final fake = await pumpApp(t, const Host());
   await t.tap(find.text('open'));
   await t.pumpAndSettle();
   return fake;
@@ -226,9 +223,88 @@ void main() {
     expect((await docs(t, fake, 'employeeCodes')).single.id, 'CC7');
   });
 
-  testWidgets('initial code is prefilled', (t) async {
-    await pumpRegister(t, [], [], initialCode: 'CC42');
-    expect(t.widget<TextField>(codeField).controller!.text, 'CC42');
+  testWidgets('registers without a photo as partly registered', (t) async {
+    final fake = await pumpRegister(t, [], []);
+    await t.enterText(nameField, ' Ramesh ');
+    await t.enterText(codeField, 'cc7');
+    await t.pump();
+    expect(find.text(consentText), findsNothing);
+    expect(registerEnabled(t), isTrue);
+    await tapRegister(t);
+
+    expect(find.byType(RegisterUserScreen), findsNothing);
+    final emps = await docs(t, fake, 'employees');
+    final d = emps.single.data();
+    expect(d['name'], 'Ramesh');
+    expect(d['employeeCode'], 'CC7');
+    expect(d['faceEmbedding'], isEmpty);
+    expect(d['embeddingModel'], '');
+    expect(d['consentGiven'], false);
+    expect(d.containsKey('consentAt'), isFalse);
+    expect((await docs(t, fake, 'employeeCodes')).single.id, 'CC7');
+    expect(await docs(t, fake, 'employeePhotos'), isEmpty);
+    expect(host(t).result, emps.single.id);
+  });
+
+  testWidgets('consent appears and is required once a photo is taken', (
+    t,
+  ) async {
+    await pumpRegister(
+      t,
+      [validPhoto()],
+      [
+        const FaceFound([1.0]),
+      ],
+    );
+    await t.enterText(nameField, 'Ramesh');
+    await t.enterText(codeField, 'CC7');
+    await t.pump();
+    expect(find.text(consentText), findsNothing);
+    expect(registerEnabled(t), isTrue);
+    await takePhoto(t);
+    expect(find.text(consentText), findsOneWidget);
+    expect(registerEnabled(t), isFalse);
+    await tickConsent(t);
+    expect(registerEnabled(t), isTrue);
+  });
+
+  testWidgets('without a photo a used code is refused', (t) async {
+    final fake = await pumpRegister(t, [], []);
+    await seedWorker(
+      t,
+      fake,
+      id: 'r1',
+      name: 'Ravi',
+      code: 'CC1',
+      embedding: [1.0, 0.0],
+    );
+    await t.enterText(nameField, 'Someone');
+    await t.enterText(codeField, 'CC1');
+    await t.pump();
+    await tapRegister(t);
+
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+    expect((await docs(t, fake, 'employees')).single.id, 'r1');
+    expect(host(t).popped, isFalse);
+  });
+
+  testWidgets('without a photo the same name is not refused', (t) async {
+    final fake = await pumpRegister(t, [], []);
+    await seedWorker(
+      t,
+      fake,
+      id: 'r1',
+      name: 'Ravi',
+      code: 'CC1',
+      embedding: [1.0, 0.0],
+    );
+    await t.enterText(nameField, 'Ravi');
+    await t.enterText(codeField, 'CC2');
+    await t.pump();
+    await tapRegister(t);
+
+    expect((await docs(t, fake, 'employees')).length, 2);
+    expect(host(t).popped, isTrue);
   });
 
   Future<void> seedRavi(WidgetTester t, FakeFirebaseFirestore fake) =>
@@ -427,8 +503,10 @@ void main() {
     final slow = SlowEmployeesRepository(fake);
     Repository.instance = slow;
     await fillAndConsent(t, 'Ravi', 'CC2');
-    await tickConsent(t);
+    // Still analysing: no photo yet, so no consent box, and Register is off
+    // (it must not register without the photo that is being taken).
     expect(registerEnabled(t), isFalse);
+    expect(find.text(consentText), findsNothing);
     slow.list.complete([
       const Employee(
         id: 'r1',
@@ -439,6 +517,8 @@ void main() {
       ),
     ]);
     await settle(t);
+    expect(registerEnabled(t), isFalse);
+    await tickConsent(t);
     expect(registerEnabled(t), isTrue);
     await tapRegister(t);
     expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);

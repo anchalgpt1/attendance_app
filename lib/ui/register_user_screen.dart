@@ -1,22 +1,20 @@
-import 'dart:typed_data';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../face/face_matcher.dart';
 import '../models.dart';
-import '../photo.dart';
 import '../repository.dart';
 import 'common.dart';
+import 'worker_photo.dart';
 
-/// Registers a worker (name, code, photo, consent). Refuses a worker who is
-/// already registered (same code, or same photo and same name). Pops with
-/// the new employee's id.
+/// Registers a worker (name, code, and optionally a photo with consent).
+/// Without a photo the worker is partly registered until a supervisor takes
+/// it. Refuses a worker who is already registered (same code, or same photo
+/// and same name). Pops with the new employee's id.
 class RegisterUserScreen extends StatefulWidget {
-  const RegisterUserScreen({super.key, required this.user, this.initialCode});
+  const RegisterUserScreen({super.key, required this.user});
 
   final AppUser user;
-  final String? initialCode;
 
   @override
   State<RegisterUserScreen> createState() => _RegisterUserScreenState();
@@ -24,99 +22,39 @@ class RegisterUserScreen extends StatefulWidget {
 
 class _RegisterUserScreenState extends State<RegisterUserScreen> {
   final _name = TextEditingController();
-  late final _code = TextEditingController(text: widget.initialCode ?? '');
-  Uint8List? _photo;
-  List<double>? _embedding;
+  final _code = TextEditingController();
+  final _capture = PhotoCapture();
 
-  String? _photoError;
   String? _codeError;
 
   /// Refusal shown above the Register button (photo + name match, or the
   /// worker list could not be read).
   String? _submitError;
-  bool _analysing = false;
   bool _consent = false;
   bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _capture.addListener(_onCapture);
+  }
+
+  void _onCapture() => setState(() {});
 
   @override
   void dispose() {
     _name.dispose();
     _code.dispose();
+    _capture.dispose();
     super.dispose();
   }
 
   bool get _valid =>
-      !_analysing &&
+      !_capture.analysing &&
       !_submitting &&
       _name.text.trim().isNotEmpty &&
       isValidCode(normalizeCode(_code.text)) &&
-      _embedding != null &&
-      _photo != null &&
-      _consent;
-
-  Future<void> _takePhoto() async {
-    Uint8List? photo;
-    List<double>? embedding;
-    String? error;
-    if (_analysing) return;
-    // Busy before the camera opens so a second tap cannot open it again.
-    setState(() => _analysing = true);
-    try {
-      final raw = await Camera.instance.takePhoto();
-      if (!mounted) return;
-      if (raw == null) {
-        // Cancelled: keep the previous photo, if any.
-        setState(() => _analysing = false);
-        return;
-      }
-      setState(() {
-        _photoError = null;
-        _photo = null;
-        _embedding = null;
-      });
-      final prepared = await preparePhoto(raw);
-      final result = await FaceMatcher.instance.analyze(prepared);
-      switch (result) {
-        case FaceFound(embedding: final found):
-          photo = prepared;
-          embedding = found;
-        case NoFace():
-          error = 'No face found';
-        case MultipleFaces():
-          error = 'More than one face';
-      }
-    } catch (_) {
-      error = 'Could not read photo, please retake';
-    }
-    // Still busy until the worker list has loaded (and is cached), so
-    // Register cannot be tapped before the list is available for its check.
-    if (embedding != null) await _allEmployees();
-    if (!mounted) return;
-    setState(() {
-      _analysing = false;
-      _photo = photo;
-      _embedding = embedding;
-      _photoError = error;
-    });
-  }
-
-  /// Every worker, waiting for the first (possibly cached) list so a fast
-  /// photo is never checked against nothing. Null if it cannot be read.
-  Future<List<Employee>?> _allEmployees() async {
-    try {
-      return await Repository.instance.watchAllEmployees().first;
-    } catch (e) {
-      debugPrint('Could not load workers: $e');
-      return null;
-    }
-  }
-
-  static String _normalizeName(String name) =>
-      name.trim().split(RegExp(r'\s+')).join(' ').toLowerCase();
-
-  static String _alreadyRegistered(Employee e) => e.employeeCode.isEmpty
-      ? 'Already registered: ${e.name}'
-      : 'Already registered: ${e.name} (${e.employeeCode})';
+      (!_capture.hasFace || _consent);
 
   Future<void> _register() async {
     if (_submitting) return;
@@ -140,7 +78,7 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
       setState(() => _submitting = false);
       return;
     }
-    final employees = await _allEmployees();
+    final employees = await loadAllEmployees();
     if (!mounted) return;
 
     if (employees == null) {
@@ -156,26 +94,20 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
       setState(() {
         _codeError = ownerEmployee == null
             ? 'Already registered: $code'
-            : _alreadyRegistered(ownerEmployee);
+            : alreadyRegisteredMessage(ownerEmployee);
         _submitting = false;
       });
       return;
     }
-    final name = _normalizeName(_name.text);
-    final twin = employees
-        .where(
-          (e) =>
-              _normalizeName(e.name) == name &&
-              compareFaces(
-                employee: e,
-                probe: _embedding!,
-                modelId: FaceMatcher.instance.modelId,
-              ) is Matched,
-        )
-        .firstOrNull;
+    final photo = _capture.photo;
+    final embedding = _capture.embedding;
+    final withPhoto = photo != null && embedding != null;
+    final twin = withPhoto
+        ? sameNameFaceMatch(employees, name: _name.text, embedding: embedding)
+        : null;
     if (twin != null) {
       setState(() {
-        _submitError = _alreadyRegistered(twin);
+        _submitError = alreadyRegisteredMessage(twin);
         _submitting = false;
       });
       return;
@@ -186,18 +118,16 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
       by: widget.user,
       name: _name.text.trim(),
       code: code,
-      embedding: _embedding!,
-      embeddingModel: FaceMatcher.instance.modelId,
-      photo: _photo!,
+      embedding: withPhoto ? embedding : null,
+      embeddingModel: withPhoto ? FaceMatcher.instance.modelId : null,
+      photo: withPhoto ? photo : null,
     );
-    final id = r.id;
-    final saved = r.saved;
-    saved.catchError((Object e) {
+    r.saved.catchError((Object e) {
       messenger.showSnackBar(
         SnackBar(content: Text('Could not save employee: $e')),
       );
     });
-    Navigator.of(context).pop(id);
+    Navigator.of(context).pop(r.id);
   }
 
   String? get _codeFormatError {
@@ -237,51 +167,19 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
               onChanged: (_) => setState(() => _codeError = null),
             ),
             const SizedBox(height: 16),
-            if (_photo != null)
-              Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.memory(_photo!, height: 200, fit: BoxFit.cover),
-                ),
-              ),
-            if (_analysing)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            if (_photoError != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  _photoError!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            OutlinedButton.icon(
-              onPressed: _analysing ? null : _takePhoto,
-              icon: const Icon(Icons.photo_camera_outlined),
-              label: Text(_photo == null ? 'Take photo' : 'Retake photo'),
-            ),
+            PhotoCaptureView(capture: _capture),
             const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _consent,
-              onChanged: (v) => setState(() => _consent = v ?? false),
-              title: const Text(
-                'Worker has agreed to their photo being used for attendance',
+            // Consent is only asked for once there is a photo to consent to.
+            if (_capture.hasFace)
+              ConsentTile(
+                value: _consent,
+                onChanged: (v) => setState(() => _consent = v),
               ),
-            ),
             const SizedBox(height: 8),
             if (_submitError != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  _submitError!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+                child: ErrorLine(_submitError!),
               ),
             FilledButton(
               onPressed: _valid ? _register : null,

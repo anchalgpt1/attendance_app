@@ -202,7 +202,7 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
                   for (final e in results)
                     ListTile(
                       leading: const Icon(Icons.person_add_alt),
-                      title: Text(_label(e)),
+                      title: Text(workerLabel(e)),
                       onTap: () => setState(() {
                         _picked = e;
                         _search.text = e.name;
@@ -261,8 +261,8 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
               title: Text(
                 // No status until today's attendance has loaded.
                 days == null || daysSnap.hasError
-                    ? _label(e)
-                    : '${_label(e)} · ${_status(days[e.id])}',
+                    ? workerLabel(e)
+                    : '${workerLabel(e)} · ${_status(days[e.id])}',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openWorker(e),
@@ -284,21 +284,10 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
 
   /// Registered workers not on the site whose name or code contains the
   /// search text.
-  List<Employee> _matches(List<Employee> all, Set<String> onSite) {
-    final query = _search.text.trim().toLowerCase();
-    if (query.isEmpty) return const [];
-    final code = normalizeCode(query);
-    return [
-      for (final e in all)
-        if (!onSite.contains(e.id) &&
-            (e.name.toLowerCase().contains(query) ||
-                (code.isNotEmpty && e.employeeCode.contains(code))))
-          e,
-    ];
-  }
-
-  static String _label(Employee e) =>
-      e.employeeCode.isEmpty ? e.name : '${e.name} · ${e.employeeCode}';
+  List<Employee> _matches(List<Employee> all, Set<String> onSite) => [
+    for (final e in all)
+      if (!onSite.contains(e.id) && matchesWorkerSearch(e, _search.text)) e,
+  ];
 
   Widget _list() => StreamBuilder<Map<String, AttendanceDay>>(
     stream: _days,

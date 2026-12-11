@@ -1,4 +1,5 @@
 import 'package:attendance_app/models.dart';
+import 'package:attendance_app/ui/complete_registration_screen.dart';
 import 'package:attendance_app/ui/home_screen.dart';
 import 'package:attendance_app/ui/register_user_screen.dart';
 import 'package:attendance_app/ui/sites_screens.dart';
@@ -26,11 +27,22 @@ void main() {
     expect(find.text('Mark attendance'), findsNothing);
   });
 
-  testWidgets('Register user opens RegisterUserScreen', (t) async {
-    await pumpApp(t, const HomeScreen(user: supervisor));
+  testWidgets('manager Register user opens RegisterUserScreen', (t) async {
+    await pumpApp(t, const HomeScreen(user: manager));
     await t.tap(find.text('Register user'));
     await t.pumpAndSettle();
     expect(find.byType(RegisterUserScreen), findsOneWidget);
+    expect(find.byType(CompleteRegistrationScreen), findsNothing);
+  });
+
+  testWidgets('supervisor Register user opens CompleteRegistrationScreen', (
+    t,
+  ) async {
+    await pumpApp(t, const HomeScreen(user: supervisor));
+    await t.tap(find.text('Register user'));
+    await t.pumpAndSettle();
+    expect(find.byType(CompleteRegistrationScreen), findsOneWidget);
+    expect(find.byType(RegisterUserScreen), findsNothing);
   });
 
   testWidgets('Mark attendance opens SitesScreen', (t) async {

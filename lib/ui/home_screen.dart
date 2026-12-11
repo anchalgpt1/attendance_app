@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import 'common.dart';
+import 'complete_registration_screen.dart';
 import 'register_user_screen.dart';
 import 'sites_screens.dart';
 
@@ -34,8 +35,13 @@ class HomeScreen extends StatelessWidget {
                   style: FilledButton.styleFrom(minimumSize: bigButton),
                   icon: const Icon(Icons.person_add_alt_1),
                   label: const Text('Register user'),
-                  onPressed: () =>
-                      _open(context, RegisterUserScreen(user: user)),
+                  // Managers create workers; supervisors take their photos.
+                  onPressed: () => _open(
+                    context,
+                    user.isManager
+                        ? RegisterUserScreen(user: user)
+                        : CompleteRegistrationScreen(user: user),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
