@@ -115,35 +115,67 @@ class Repository {
   }
 
   /// Registers a worker (no site) with a unique code. Returns the new id
-  /// immediately; [saved] is the un-awaited batch commit.
+  /// immediately; [saved] is the un-awaited batch commit. Pass all of
+  /// [embedding], [embeddingModel] and [photo], or none: without them the
+  /// worker is partly registered (no face data, no consent, no photo) until
+  /// [setEmployeePhoto].
   ({String id, Future<void> saved}) registerEmployee({
     required AppUser by,
     required String name,
     required String code,
-    required List<double> embedding,
-    required String embeddingModel,
-    required Uint8List photo,
+    List<double>? embedding,
+    String? embeddingModel,
+    Uint8List? photo,
   }) {
+    assert(
+      (embedding == null) == (embeddingModel == null) &&
+          (embedding == null) == (photo == null),
+      'embedding, embeddingModel and photo must be given together',
+    );
+    final withPhoto = embedding != null;
     final key = normalizeCode(code);
     final ref = _employees.doc();
     final batch = _db.batch();
     batch.set(ref, {
       'name': name,
       'employeeCode': key,
-      'faceEmbedding': embedding,
-      'embeddingModel': embeddingModel,
-      'consentGiven': true,
-      'consentAt': FieldValue.serverTimestamp(),
+      'faceEmbedding': embedding ?? <double>[],
+      'embeddingModel': embeddingModel ?? '',
+      'consentGiven': withPhoto,
+      if (withPhoto) 'consentAt': FieldValue.serverTimestamp(),
       'createdByUid': by.uid,
       'createdByName': by.name,
       'createdAt': FieldValue.serverTimestamp(),
     });
-    batch.set(_photos.doc(ref.id), {'photo': Blob(photo)});
+    if (withPhoto) batch.set(_photos.doc(ref.id), {'photo': Blob(photo!)});
     batch.set(_codes.doc(key), {
       'employeeId': ref.id,
       'createdAt': FieldValue.serverTimestamp(),
     });
     return (id: ref.id, saved: batch.commit());
+  }
+
+  /// Completes a partly registered worker: stores the face data and photo and
+  /// records the worker's consent. Name and code are left untouched.
+  Future<void> setEmployeePhoto({
+    required AppUser by,
+    required Employee employee,
+    required List<double> embedding,
+    required String embeddingModel,
+    required Uint8List photo,
+  }) {
+    final batch = _db.batch();
+    batch.update(_employees.doc(employee.id), {
+      'faceEmbedding': embedding,
+      'embeddingModel': embeddingModel,
+      'consentGiven': true,
+      'consentAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'updatedByUid': by.uid,
+      'updatedByName': by.name,
+    });
+    batch.set(_photos.doc(employee.id), {'photo': Blob(photo)});
+    return batch.commit();
   }
 
   Future<Uint8List?> getEmployeePhoto(String employeeId) async {

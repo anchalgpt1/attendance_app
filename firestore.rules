@@ -78,30 +78,34 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ATTENDANCE_employees/{employeeId}: registered with the worker's consent.
-    // Re-registration may change only name, code, face data and the audit
-    // fields; consent and creation fields are frozen.
+    // ATTENDANCE_employees/{employeeId}: a manager or supervisor may register
+    // a worker without a photo (empty faceEmbedding, no consent); the photo
+    // and consent are added later by a supervisor.
     match /ATTENDANCE_employees/{employeeId} {
       allow read: if signedIn();
       allow create: if canRegister()
         && request.resource.data.createdByUid == request.auth.uid
-        && request.resource.data.consentGiven == true
         && isNonEmptyString(request.resource.data.name)
         && isNonEmptyString(request.resource.data.employeeCode)
         && request.resource.data.faceEmbedding is list
-        && request.resource.data.consentAt == request.time
         && request.resource.data.createdAt == request.time
+        && (request.resource.data.faceEmbedding.size() > 0
+            ? (request.resource.data.consentGiven == true
+               && request.resource.data.consentAt == request.time)
+            : request.resource.data.consentGiven == false)
         && codeOwnedAfter(employeeId, request.resource.data.employeeCode);
-      allow update: if canRegister()
+      // Supervisors only: add the photo and face data to a partly registered
+      // worker, with the worker's consent. Name and code can never change.
+      allow update: if isSupervisor()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-            ['name', 'employeeCode', 'faceEmbedding', 'embeddingModel',
+            ['faceEmbedding', 'embeddingModel', 'consentGiven', 'consentAt',
              'updatedAt', 'updatedByUid', 'updatedByName'])
-        && isNonEmptyString(request.resource.data.name)
-        && isNonEmptyString(request.resource.data.employeeCode)
         && request.resource.data.faceEmbedding is list
-        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.faceEmbedding.size() > 0
+        && request.resource.data.consentGiven == true
+        && request.resource.data.consentAt == request.time
         && request.resource.data.updatedAt == request.time
-        && codeOwnedAfter(employeeId, request.resource.data.employeeCode);
+        && request.resource.data.updatedByUid == request.auth.uid;
       allow delete: if false;
     }
 

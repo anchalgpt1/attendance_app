@@ -69,4 +69,21 @@ void main() {
       expect(parseAmount(bad), isNull, reason: bad);
     }
   });
+
+  test('Employee.isRegistered follows faceEmbedding', () {
+    const partly = Employee(
+      id: 'e',
+      name: 'n',
+      faceEmbedding: [],
+      embeddingModel: '',
+    );
+    const full = Employee(
+      id: 'e',
+      name: 'n',
+      faceEmbedding: [0.1],
+      embeddingModel: 'm',
+    );
+    expect(partly.isRegistered, isFalse);
+    expect(full.isRegistered, isTrue);
+  });
 }

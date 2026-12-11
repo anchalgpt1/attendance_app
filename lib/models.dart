@@ -91,6 +91,10 @@ class Employee {
   /// When the worker was registered; null for legacy docs without it.
   final DateTime? createdAt;
 
+  /// Whether a reference photo has been taken. Workers registered by a
+  /// manager without a photo have an empty embedding.
+  bool get isRegistered => faceEmbedding.isNotEmpty;
+
   factory Employee.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
     return Employee(

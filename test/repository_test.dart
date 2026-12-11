@@ -152,6 +152,74 @@ void main() {
       expect(await repo.getEmployeePhoto('nope'), isNull);
     });
 
+    test(
+      'partial registration writes no face data, consent or photo',
+      () async {
+        final r = repo.registerEmployee(by: me, name: 'Ravi', code: ' cc 12 ');
+        await r.saved;
+        final emp = await db.collection('ATTENDANCE_employees').doc(r.id).get();
+        expect(emp['faceEmbedding'], isEmpty);
+        expect(emp['embeddingModel'], '');
+        expect(emp['consentGiven'], false);
+        expect(emp.data()!.containsKey('consentAt'), isFalse);
+        expect(emp['createdByUid'], 'u1');
+        expect(await repo.getEmployeePhoto(r.id), isNull);
+        final c = await db
+            .collection('ATTENDANCE_employeeCodes')
+            .doc('CC12')
+            .get();
+        expect(c['employeeId'], r.id);
+        expect(Employee.fromDoc(emp).isRegistered, isFalse);
+      },
+    );
+
+    test('full registration is consented and registered', () async {
+      final id = await register();
+      final emp = await db.collection('ATTENDANCE_employees').doc(id).get();
+      expect(emp['consentGiven'], true);
+      expect(emp.data()!.containsKey('consentAt'), isTrue);
+      expect(Employee.fromDoc(emp).isRegistered, isTrue);
+    });
+
+    test('registerEmployee needs all photo parts or none', () {
+      expect(
+        () => repo.registerEmployee(
+          by: me,
+          name: 'R',
+          code: 'X1',
+          embedding: [0.5],
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('setEmployeePhoto changes only the photo fields', () async {
+      final r = repo.registerEmployee(by: me, name: 'Ravi', code: 'CC12');
+      await r.saved;
+      final before = Employee.fromDoc(
+        await db.collection('ATTENDANCE_employees').doc(r.id).get(),
+      );
+      await repo.setEmployeePhoto(
+        by: me,
+        employee: before,
+        embedding: [0.5, 0.6],
+        embeddingModel: 'm1',
+        photo: photo,
+      );
+      final emp = await db.collection('ATTENDANCE_employees').doc(r.id).get();
+      expect(emp['name'], 'Ravi');
+      expect(emp['employeeCode'], 'CC12');
+      expect(emp['faceEmbedding'], [0.5, 0.6]);
+      expect(emp['embeddingModel'], 'm1');
+      expect(emp['consentGiven'], true);
+      expect(emp.data()!.containsKey('consentAt'), isTrue);
+      expect(emp['updatedByUid'], 'u1');
+      expect(emp['updatedByName'], 'Sam');
+      expect(emp.data()!.containsKey('updatedAt'), isTrue);
+      expect(await repo.getEmployeePhoto(r.id), photo);
+      expect(Employee.fromDoc(emp).isRegistered, isTrue);
+    });
+
     test('lookups with an invalid code return null without a read', () async {
       expect(await repo.codeOwnerId('CC/045'), isNull);
     });
