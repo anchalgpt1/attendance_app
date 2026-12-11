@@ -92,7 +92,8 @@ service cloud.firestore {
         && (request.resource.data.faceEmbedding.size() > 0
             ? (request.resource.data.consentGiven == true
                && request.resource.data.consentAt == request.time)
-            : request.resource.data.consentGiven == false)
+            : (request.resource.data.consentGiven == false
+               && !('consentAt' in request.resource.data)))
         && codeOwnedAfter(employeeId, request.resource.data.employeeCode);
       // Supervisors only: add the photo and face data to a partly registered
       // worker, with the worker's consent. Name and code can never change.
@@ -117,8 +118,9 @@ service cloud.firestore {
         && isNonEmptyString(request.resource.data.employeeId)
         && request.resource.data.createdAt == request.time
         && employeeHasCodeAfter(request.resource.data.employeeId, code);
-      // A worker may re-claim a code they already own (returning to an old
-      // code); another worker's code can never be taken.
+      // Only the code's current owner may re-write it (a no-op refresh, as
+      // workers can no longer change code); another worker's code can never
+      // be taken.
       allow update: if canRegister()
         && request.resource.data.employeeId == resource.data.employeeId
         && request.resource.data.createdAt == request.time
@@ -132,6 +134,7 @@ service cloud.firestore {
       allow create, update: if canRegister()
         && request.resource.data.photo is bytes
         && request.resource.data.photo.size() < 300000
+        && getAfter(/databases/$(database)/documents/ATTENDANCE_employees/$(employeeId)).data.consentGiven == true
         && employeeWrittenNow(employeeId);
       allow delete: if false;
     }
