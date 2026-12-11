@@ -2,8 +2,9 @@
 
 A Flutter app (Android and iOS) for supervisors and managers to record worker
 attendance on construction sites. Anyone signs in with a name. From the home
-screen they can **Register user** (name, employee code, photo, consent) once
-per worker. To mark attendance a supervisor opens a site, adds workers to the
+screen they can **Register user**. A worker is either *registered* (has a
+photo) or *partly registered* (name and code only, no photo yet); see
+Registering a worker below. To mark attendance a supervisor opens a site, adds workers to the
 site's list, taps a worker and takes their photo. The app compares it with
 that worker's registered photo on the phone; if it does not match, the
 supervisor types the worker's code instead. The first mark of the day is
@@ -40,7 +41,7 @@ All collection names start with `ATTENDANCE_`.
 |---|---|
 | `users/{uid}` | `name`, `role: "supervisor"` or `"manager"`, `createdAt` |
 | `sites/{siteId}` | `name`, `quotationNumber`, `city`, `createdByUid`, `createdByName`, `createdAt` |
-| `employees/{employeeId}` | `name`, `employeeCode`, `faceEmbedding`, `embeddingModel`, `consentGiven: true`, `consentAt`, `createdByUid`, `createdByName`, `createdAt` (older records may also have `updatedAt`, `updatedByUid`, `updatedByName`) (no `siteId`: workers are not tied to a site) |
+| `employees/{employeeId}` | `name`, `employeeCode`, `faceEmbedding`, `embeddingModel`, `consentGiven`, `consentAt`, `createdByUid`, `createdByName`, `createdAt` (older records may also have `updatedAt`, `updatedByUid`, `updatedByName`) (no `siteId`: workers are not tied to a site). A partly registered worker (added by a manager without a photo) has an empty `faceEmbedding` and `consentGiven: false`, and no `employeePhotos` doc. A supervisor later adds or replaces the photo. |
 | `employeeCodes/{code}` | `employeeId`, `createdAt`. Looks up a worker from their code (upper case, no spaces). A code stays reserved to its worker even if they later change code. |
 | `employeePhotos/{employeeId}` | `photo` (JPEG bytes; separate so lists stay light) |
 | `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName` (the site where the worker was marked in), `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inMethod` (`photo` or `code`), `inScore` (photo only), then once marked out the same `out*` fields plus `refreshments`, `dailyExpense`, `advance` (amounts, 0 or more). Records made before this change have no method and count as photo. |
@@ -64,14 +65,37 @@ checking the `role` on the person's `ATTENDANCE_users` document.
 
 **Registering a worker (Register user)**
 
-1. Enter the name and a unique employee code, take a photo, tick the consent
-   box and tap **Register**.
-2. If the code already belongs to a worker (including a code they used
-   before), or the photo matches a registered worker with the same name
-   (ignoring case and extra spaces), the app refuses with "Already registered:
-   <name> (<code>)" and saves nothing. There is no way to update an existing
-   worker. A photo match with a different name does not block.
-3. Codes may contain only letters, numbers, `-` and `_`.
+A worker is in one of two states:
+
+- **Registered**: has a name, a code and a reference photo. Can be added to a
+  site and marked.
+- **Partly registered**: has a name and a code only. Cannot be added to a
+  site until a supervisor takes their photo.
+
+*Manager.* **Register user** shows a form. Name and employee code are
+required; the photo is optional. Consent is asked only once a photo has been
+taken, and is required to register with one. If the photo fails ("Could not
+read photo" and similar), **Clear photo** removes it so the worker can be
+registered without one (partly registered) or retaken. A new photo needs
+fresh consent. Codes may contain only letters, numbers, `-` and `_`.
+
+*Supervisor.* **Register user** shows a search for an existing worker (name or
+code).
+
+1. Pick a **partly registered** worker: take the photo, tick consent and tap
+   **Register**. They become registered.
+2. Pick a **registered** worker: the screen shows the red "User is already
+   registered". Tap **Re-register**, take a new photo, tick consent and tap
+   **Save**. This replaces the photo.
+3. The name and code are shown read-only and never change here.
+4. If the photo matches another registered worker with the same name
+   (ignoring case and extra spaces), the app refuses with "Already
+   registered: <name> (<code>)" and saves nothing. A photo match with a
+   different name does not block.
+
+A code that already belongs to a worker (including one they used before) is
+refused with "Already registered: <name> (<code>)" when a manager registers.
+Only supervisors can add or replace a photo.
 
 **Marking attendance (supervisor)**
 
@@ -80,7 +104,9 @@ checking the `role` on the person's `ATTENDANCE_users` document.
    marked in at another site today shows that site, e.g. "In 9:02 AM at
    Site A".
 2. To add a worker, type part of their name or code in **Search name or
-   code**, pick them and tap **Add to site**. A worker can be on any number
+   code**, pick them and tap **Add to site**. Only registered workers are
+   listed; a partly registered worker must first get a photo through
+   **Register user**. A worker can be on any number
    of sites and stays on the list.
 3. Tap a worker. Their registered photo, name, code and today's In/Out are
    shown. Offline, the registered photo may not be available: confirm the
@@ -159,8 +185,9 @@ and can be deleted in the console.
 ## Rules update
 
 `firestore.rules` changed (managers can register workers; new worker-code,
-amount, site worker list and mark-in/out mismatch rules). It **must be
-republished**: paste `firestore.rules` -> Firestore -> Rules -> **Publish**.
+amount, site worker list and mark-in/out mismatch rules; photo updates are
+supervisors-only; consent is required whenever a worker has a photo). It
+**must be republished**: paste `firestore.rules` -> Firestore -> Rules -> **Publish**.
 Until you do, workers cannot be added to a site ("Add to site" is denied),
 and the app cannot register workers with codes or mark out with amounts.
 
@@ -193,8 +220,8 @@ Stored face embeddings are tied to the crop and model that made them
 (`embeddingModel`, currently `mobilefacenet-v1-sq20`). If the face crop or the
 model is changed, bump `modelId` in `lib/face/tflite_face_matcher.dart`;
 workers registered before the change then no longer match a photo. Mark them
-by code; the app cannot re-register them (an already-registered worker is
-refused).
+by code, or have a supervisor use **Register user** -> **Re-register** to
+take a new photo.
 
 ## Before going live
 

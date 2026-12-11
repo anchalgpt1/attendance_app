@@ -286,7 +286,10 @@ class _SiteAttendanceScreenState extends State<SiteAttendanceScreen>
   /// search text.
   List<Employee> _matches(List<Employee> all, Set<String> onSite) => [
     for (final e in all)
-      if (!onSite.contains(e.id) && matchesWorkerSearch(e, _search.text)) e,
+      if (e.isRegistered &&
+          !onSite.contains(e.id) &&
+          matchesWorkerSearch(e, _search.text))
+        e,
   ];
 
   Widget _list() => StreamBuilder<Map<String, AttendanceDay>>(

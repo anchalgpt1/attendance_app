@@ -128,12 +128,34 @@ void main() {
       final today = dateKey(DateTime.now());
       await t.runAsync(() async {
         final emp = fake.collection('ATTENDANCE_employees');
-        await emp.doc('e1').set({'name': 'Ravi', 'employeeCode': 'RV01'});
-        await emp.doc('e2').set({'name': 'Suresh', 'employeeCode': 'CC12'});
-        await emp.doc('e3').set({'name': 'Ramesh K', 'employeeCode': 'RM03'});
-        await emp.doc('e4').set({'name': 'Anil', 'employeeCode': 'AN04'});
+        await emp.doc('e1').set({
+          'name': 'Ravi',
+          'employeeCode': 'RV01',
+          'faceEmbedding': [0.1],
+        });
+        await emp.doc('e2').set({
+          'name': 'Suresh',
+          'employeeCode': 'CC12',
+          'faceEmbedding': [0.1],
+        });
+        await emp.doc('e3').set({
+          'name': 'Ramesh K',
+          'employeeCode': 'RM03',
+          'faceEmbedding': [0.1],
+        });
+        await emp.doc('e4').set({
+          'name': 'Anil',
+          'employeeCode': 'AN04',
+          'faceEmbedding': [0.1],
+        });
         final sw = fake.collection('ATTENDANCE_siteWorkers');
         // Re-registered since being added: the list shows the new name.
+        // Partly registered: no photo yet, so never offered.
+        await emp.doc('e5').set({
+          'name': 'Ravindra',
+          'employeeCode': 'RV05',
+          'faceEmbedding': <double>[],
+        });
         await sw.doc('s1_e3').set({
           'siteId': 's1',
           'employeeId': 'e3',
@@ -197,6 +219,15 @@ void main() {
       await type(t, 'cc 12');
       expect(find.text('Suresh · CC12'), findsOneWidget);
       expect(find.textContaining('Ravi'), findsNothing);
+    });
+
+    testWidgets('a partly registered worker is not offered', (t) async {
+      await seedWorkers(t);
+      await type(t, 'ravin');
+      expect(find.text('Ravindra · RV05'), findsNothing);
+      await type(t, 'rv05');
+      expect(find.text('Ravindra · RV05'), findsNothing);
+      expect(find.text('Ravi · RV01'), findsNothing);
     });
 
     testWidgets('a worker already on the site is not offered', (t) async {
