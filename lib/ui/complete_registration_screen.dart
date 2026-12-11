@@ -27,6 +27,10 @@ class _CompleteRegistrationScreenState
   late final Stream<List<Employee>> _employees;
   final _search = TextEditingController();
 
+  /// Whether the worker list under the box is showing: it opens when the box
+  /// is tapped and closes once a worker is picked.
+  bool _listOpen = false;
+
   /// Id of the worker picked from the search results. The worker itself is
   /// looked up in the live list on every build, so a worker registered
   /// elsewhere while this is open switches to the registered view.
@@ -180,24 +184,32 @@ class _CompleteRegistrationScreenState
               children: [
                 TextField(
                   controller: _search,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: 'Search name or code',
-                    prefixIcon: Icon(Icons.search),
-                    border: OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: Icon(
+                      _listOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                    ),
+                    border: const OutlineInputBorder(),
                   ),
+                  onTap: () => setState(() => _listOpen = true),
                   onChanged: (text) => setState(() {
+                    _listOpen = true;
                     if (picked != null && text != picked.name) _pick(null);
                   }),
                 ),
-                if (picked == null)
-                  for (final e in snap.data!)
-                    if (matchesWorkerSearch(e, _search.text))
+                if (picked == null && _listOpen)
+                  for (final e in _sortedByName(snap.data!))
+                    if (_search.text.trim().isEmpty ||
+                        matchesWorkerSearch(e, _search.text))
                       ListTile(
                         leading: const Icon(Icons.person_outline),
                         title: Text(workerLabel(e)),
                         onTap: () => setState(() {
                           _pick(e);
                           _search.text = e.name;
+                          _listOpen = false;
+                          FocusScope.of(context).unfocus();
                         }),
                       ),
                 if (picked != null) ...[
@@ -211,6 +223,11 @@ class _CompleteRegistrationScreenState
       ),
     );
   }
+
+  /// Workers A-Z by name (case ignored).
+  static List<Employee> _sortedByName(List<Employee> all) =>
+      [...all]
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   List<Widget> _details(Employee e) {
     final registered = e.isRegistered;

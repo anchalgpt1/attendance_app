@@ -165,6 +165,45 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Ramesh · CC7'), findsNothing);
   });
 
+  testWidgets('tapping the box lists every worker A-Z; typing filters', (
+    t,
+  ) async {
+    final fake = await pumpScreen(t, [], []);
+    await t.runAsync(() async {
+      await seedWorker(fake, id: 'p1', name: 'Suresh', code: 'CC9');
+      await seedWorker(fake, id: 'p2', name: 'Anil', code: 'CC2');
+      await seedWorker(
+        fake,
+        id: 'r1',
+        name: 'Mohan',
+        code: 'CC5',
+        embedding: [1.0, 0.0],
+      );
+    });
+    await open(t);
+    expect(find.byType(ListTile), findsNothing);
+    await t.tap(searchField);
+    await t.pump();
+    final labels = t
+        .widgetList<ListTile>(find.byType(ListTile))
+        .map((l) => ((l.title as Text).data))
+        .toList();
+    expect(labels, ['Anil · CC2', 'Mohan · CC5', 'Suresh · CC9']);
+    await t.enterText(searchField, 'su');
+    await t.pump();
+    expect(find.widgetWithText(ListTile, 'Suresh · CC9'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Anil · CC2'), findsNothing);
+    await t.enterText(searchField, '');
+    await t.pump();
+    expect(find.byType(ListTile), findsNWidgets(3));
+    await t.tap(find.widgetWithText(ListTile, 'Anil · CC2'));
+    await t.pump();
+    await settle(t);
+    expect(find.widgetWithText(ListTile, 'Mohan · CC5'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'Suresh · CC9'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Register'), findsOneWidget);
+  });
+
   testWidgets('completes a partly registered worker', (t) async {
     final fake = await pumpScreen(
       t,
