@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase service account keys (full database access) - never commit
+*-firebase-adminsdk-*.json
+*service-account*.json
