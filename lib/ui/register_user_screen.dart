@@ -41,9 +41,12 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
 
   bool _wasAnalysing = false;
 
-  /// A new capture needs fresh consent.
+  /// A new capture needs fresh consent and drops any earlier refusal.
   void _onCapture() => setState(() {
-    if (_capture.analysing && !_wasAnalysing) _consent = false;
+    if (_capture.analysing && !_wasAnalysing) {
+      _consent = false;
+      _submitError = null;
+    }
     _wasAnalysing = _capture.analysing;
   });
 

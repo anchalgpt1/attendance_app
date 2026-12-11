@@ -22,7 +22,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/ATTENDANCE_users/$(request.auth.uid)).data.role == 'manager';
     }
 
-    // Supervisors and managers may register and re-register workers.
+    // Both may create workers; only supervisors add or replace a photo (see employees update).
     function canRegister() {
       return isSupervisor() || isManager();
     }
@@ -147,7 +147,7 @@ service cloud.firestore {
         && id == request.resource.data.siteId + '_' + request.resource.data.employeeId
         && request.resource.data.addedByUid == request.auth.uid
         && request.resource.data.addedAt == request.time
-        && exists(/databases/$(database)/documents/ATTENDANCE_employees/$(request.resource.data.employeeId))
+        && get(/databases/$(database)/documents/ATTENDANCE_employees/$(request.resource.data.employeeId)).data.faceEmbedding.size() > 0
         && exists(/databases/$(database)/documents/ATTENDANCE_sites/$(request.resource.data.siteId))
         && request.resource.data.keys().hasOnly(
             ['siteId', 'employeeId', 'employeeName', 'employeeCode',

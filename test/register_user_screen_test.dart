@@ -739,6 +739,25 @@ void main() {
     expect(registerEnabled(t), isFalse);
   });
 
+  testWidgets('retaking a photo clears a stale refusal message', (t) async {
+    final fake = await pumpRegister(
+      t,
+      [validPhoto(), validPhoto()],
+      [
+        const FaceFound([1.0, 0.0]),
+        const FaceFound([0.0, 1.0]),
+      ],
+    );
+    await seedRavi(t, fake);
+    await fillAndConsent(t, 'Ravi', 'CC2');
+    await tickConsent(t);
+    await tapRegister(t);
+    expect(find.text('Already registered: Ravi (CC1)'), findsOneWidget);
+
+    await takePhotoAgain(t);
+    expect(find.text('Already registered: Ravi (CC1)'), findsNothing);
+  });
+
   testWidgets('no face', (t) async {
     await pumpRegister(t, [validPhoto()], [const NoFace()]);
     await takePhoto(t);

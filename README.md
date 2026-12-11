@@ -45,7 +45,7 @@ All collection names start with `ATTENDANCE_`.
 | `employeeCodes/{code}` | `employeeId`, `createdAt`. Looks up a worker from their code (upper case, no spaces). A code stays reserved to its worker even if they later change code. |
 | `employeePhotos/{employeeId}` | `photo` (JPEG bytes; separate so lists stay light) |
 | `attendance/{employeeId}_{yyyy-MM-dd}` | `employeeId`, `employeeName`, `siteId`, `siteName` (the site where the worker was marked in), `date`, `inAt`, `inServerAt`, `inByUid`, `inByName`, `inMethod` (`photo` or `code`), `inScore` (photo only), then once marked out the same `out*` fields plus `refreshments`, `dailyExpense`, `advance` (amounts, 0 or more). Records made before this change have no method and count as photo. |
-| `siteWorkers/{siteId}_{employeeId}` | `siteId`, `employeeId`, `employeeName`, `employeeCode`, `addedByUid`, `addedByName`, `addedAt`. A worker on a site's list; created once, never edited or deleted. **Republish the rules** for this collection. |
+| `siteWorkers/{siteId}_{employeeId}` | `siteId`, `employeeId`, `employeeName`, `employeeCode`, `addedByUid`, `addedByName`, `addedAt`. A worker on a site's list; created once, never edited or deleted, and only for a registered worker (non-empty `faceEmbedding`). **Republish the rules** for this collection. |
 | `photoMismatches/{autoId}` | `action` (`in`/`out`: a mark-in/out photo that did not match the worker), `employeeId`, `employeeName`, `siteId`, `siteName`, `quotationNumber`, `supervisorUid`, `supervisorName`, `attemptedAt`, `serverAt`, `score`, `threshold`, `photo`. Older records may have `action: identify` with `reason` (`noMatch` or `rejected`) from the removed find-by-photo flow. |
 
 `inAt`/`outAt` are the phone's clock; `inServerAt`/`outServerAt` are server
@@ -55,12 +55,13 @@ deleted from the app. Workers are never edited or deleted from the app.
 
 ## Supervisors and managers
 
-**Supervisors** register workers, mark attendance (In, Out, amounts) and
-register sites.
+**Supervisors** take or replace workers' photos (Register user), mark
+attendance (In, Out, amounts) and register sites.
 
-**Managers** can also register workers, but cannot mark
-anyone in or out and cannot create sites. They see **View attendance** on the
-home screen instead of **Mark attendance**. The security rules enforce this by
+**Managers** create workers (name, code, optional photo) and view and
+download attendance, but cannot mark anyone in or out and cannot create
+sites. They see **View attendance** on the home screen instead of **Mark
+attendance**. The security rules enforce this by
 checking the `role` on the person's `ATTENDANCE_users` document.
 
 **Registering a worker (Register user)**
@@ -95,7 +96,7 @@ code).
 
 A code that already belongs to a worker (including one they used before) is
 refused with "Already registered: <name> (<code>)" when a manager registers.
-Only supervisors can add or replace a photo.
+Only supervisors can add or replace the photo of an existing worker.
 
 **Marking attendance (supervisor)**
 
@@ -189,7 +190,9 @@ amount, site worker list and mark-in/out mismatch rules; photo updates are
 supervisors-only; consent is required whenever a worker has a photo). It
 **must be republished**: paste `firestore.rules` -> Firestore -> Rules -> **Publish**.
 Until you do, workers cannot be added to a site ("Add to site" is denied),
-and the app cannot register workers with codes or mark out with amounts.
+managers cannot register workers without a photo, supervisors cannot add or
+replace photos, and the app cannot register workers with codes or mark out
+with amounts.
 
 ## Reviewing failed matches
 
@@ -239,6 +242,14 @@ take a new photo.
   - a `photoMismatches` create with someone else's `supervisorUid` -> deny
   - an attendance or site create by a user whose `role` is `manager` -> deny
   - an employee create by a manager -> allow
+  - an employee update by a manager -> deny
+  - a supervisor update that changes `name` or `employeeCode` -> deny
+  - an employee create with an empty `faceEmbedding` and `consentGiven: true`
+    -> deny
+  - an `employeePhotos` write for a partly registered worker without an
+    employee update in the same batch -> deny
+  - a `siteWorkers` create for a partly registered worker (empty
+    `faceEmbedding`) -> deny
   - an `employeeCodes` create for a code that already belongs to another
     worker -> deny
 - [ ] **Tune the threshold on a real phone**: register 3 or more people, take
